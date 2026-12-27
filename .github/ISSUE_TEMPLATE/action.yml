@@ -1,0 +1,31 @@
+name: 动作提案
+description: 提议一个日常会用的 Windows 动作
+title: "动作提案："
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 你现在怎么做，希望一步完成什么？
+      placeholder: 描述现有步骤和预期结果，可以用虚构文件名举例。
+    validations:
+      required: true
+  - type: checkboxes
+    id: context
+    attributes:
+      label: 适用场景
+      options:
+        - label: 无选区
+        - label: 单文件
+        - label: 多文件
+        - label: 文件夹
+        - label: 指定应用
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 依赖、权限或状态
+      description: 如需外部软件、联网或管理员权限，或者要显示状态，请写在这里。
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 怎么验证它好用？
+      description: 请用合成数据举例。

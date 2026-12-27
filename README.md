@@ -4,6 +4,14 @@
 
 FlowDeck 把常用 Windows 小工具放进一个轻量托盘程序。中键打开动作盘，左键点托盘图标查看剪贴历史，按 F1 框选截图。
 
+## 一起完善 FlowDeck
+
+FlowDeck 会长期以 MIT 许可开放自有代码，欢迎大家一起添加好用的 Windows 动作。
+
+- 在 [Discussions](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/discussions) 分享你的日常工作和想法。
+- [提交动作提案](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/issues/new?template=action.yml)，说说你想用一个动作省掉哪些步骤。欢迎不会写代码的用户参与。
+- 想提交代码，从[贡献指南](CONTRIBUTING.md)开始。已合入的动作随 FlowDeck 版本分发。
+
 ## 功能
 
 - 自定义动作盘布局和应用分页，集中使用置顶窗口、批量重命名、文件夹预览和文档工具。
