@@ -1,0 +1,62 @@
+{
+  "282d0d4e26fd41d888894f5578b9d7553f7be0c8/LICENSE-APACHE": {
+    "blob": "8dada3edaf50dbc082c9a125058f25def75e625a",
+    "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+    "url": "https://raw.githubusercontent.com/derekdreery/integer-sqrt-rs/282d0d4e26fd41d888894f5578b9d7553f7be0c8/LICENSE-APACHE"
+  },
+  "282d0d4e26fd41d888894f5578b9d7553f7be0c8/LICENSE-MIT": {
+    "blob": "bb3faa2c8c2d8dce0c81cbf776435c762b673a9c",
+    "sha256": "0029ee19467a3fc365e6f0fe61b95ad2525f2b55478ec1159bfc570657273111",
+    "url": "https://raw.githubusercontent.com/derekdreery/integer-sqrt-rs/282d0d4e26fd41d888894f5578b9d7553f7be0c8/LICENSE-MIT"
+  },
+  "56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-APACHE": {
+    "blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+    "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+    "url": "https://raw.githubusercontent.com/nical/lyon/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-APACHE"
+  },
+  "56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT": {
+    "blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+    "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+    "url": "https://raw.githubusercontent.com/nical/lyon/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT"
+  },
+  "7df9b3cbb70b46233bf4d49966d65f94f09fa6bd/Apache-2.0.txt": {
+    "blob": "137069b823873b8bcf42979bcf8e9371052d26a2",
+    "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+    "url": "https://raw.githubusercontent.com/slint-ui/slint/7df9b3cbb70b46233bf4d49966d65f94f09fa6bd/LICENSES/Apache-2.0.txt"
+  },
+  "7df9b3cbb70b46233bf4d49966d65f94f09fa6bd/MIT.txt": {
+    "blob": "2071b23b0e08594ea6bc99ac71129ef992abf498",
+    "sha256": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0",
+    "url": "https://raw.githubusercontent.com/slint-ui/slint/7df9b3cbb70b46233bf4d49966d65f94f09fa6bd/LICENSES/MIT.txt"
+  },
+  "db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE": {
+    "blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+    "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+    "url": "https://raw.githubusercontent.com/nical/lyon/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE"
+  },
+  "db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT": {
+    "blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+    "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+    "url": "https://raw.githubusercontent.com/nical/lyon/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+  },
+  "f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/LICENSE-ZLIB": {
+    "blob": "582ec653390adaf4893b71f3e113a6ac4d392463",
+    "sha256": "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+    "url": "https://raw.githubusercontent.com/etemesi254/zune-image/f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/LICENSE-ZLIB"
+  },
+  "f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/LICENSE.md": {
+    "blob": "4761bfa9a6eb62b4a85927b479294df2fdf1a307",
+    "sha256": "c6dff146a9f31848ac296faa5a08a4253caf2c384c86f906dc99e7fc0a39cc8c",
+    "url": "https://raw.githubusercontent.com/etemesi254/zune-image/f8fbb123d5ed04441e8324a555bfcda0cb1bd28f/LICENSE.md"
+  },
+  "fa2c767a01d7d9373911d0bf63e0588553d67e0e/LICENSE-ZLIB": {
+    "blob": "582ec653390adaf4893b71f3e113a6ac4d392463",
+    "sha256": "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+    "url": "https://raw.githubusercontent.com/etemesi254/zune-image/fa2c767a01d7d9373911d0bf63e0588553d67e0e/LICENSE-ZLIB"
+  },
+  "fa2c767a01d7d9373911d0bf63e0588553d67e0e/LICENSE.md": {
+    "blob": "4761bfa9a6eb62b4a85927b479294df2fdf1a307",
+    "sha256": "c6dff146a9f31848ac296faa5a08a4253caf2c384c86f906dc99e7fc0a39cc8c",
+    "url": "https://raw.githubusercontent.com/etemesi254/zune-image/fa2c767a01d7d9373911d0bf63e0588553d67e0e/LICENSE.md"
+  }
+}

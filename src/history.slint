@@ -1,0 +1,175 @@
+    export struct HistoryRow { title: string, pinned: bool, picture: bool }
+
+    component HistoryButton inherits Rectangle {
+        in property <string> caption;
+        in property <color> ink: DeckColors.dark ? DeckColors.caption : #385660;
+        background: DeckColors.soft;
+        border-radius: 9px;
+        Label {
+            width: parent.width; height: parent.height;
+            font-size: 13px; ink: root.ink; text: root.caption;
+        }
+    }
+
+    component History inherits Rectangle {
+        width: 458px; height: 440px; background: DeckColors.canvas;
+        in property <[HistoryRow]> rows;
+        in property <int> selected: -1;
+        in property <int> filter-index;
+        in property <int> total;
+        in property <string> page-label;
+        in property <bool> recording;
+        in property <bool> editing;
+        in property <string> status;
+        in property <image> preview;
+        in property <[string]> lines;
+        in property <bool> picture;
+        in property <bool> pinned;
+        private property <bool> has-item: selected >= 0 && selected < rows.length;
+
+        Label {
+            x: 20px; y: 11px; width: 74px; height: 36px;
+            text: NativeText.english ? "Clipboard" : "剪贴板"; font-size: NativeText.english ? 15px : 19px; font-weight: 600; label-align: left;
+        }
+        Rectangle {
+            x: 96px; y: 17px; width: 84px; height: 25px;
+            background: DeckColors.dark ? DeckColors.mint : #e4f6f1; border-radius: 11px;
+            Label {
+                width: parent.width; height: parent.height;
+                text: root.total + (NativeText.english ? "  ▾" : " 条  ▾"); ink: DeckColors.dark ? DeckColors.teal : #00776b; font-size: 12px;
+            }
+        }
+        HistoryButton {
+            x: 302px; y: 13px; width: 96px; height: 32px;
+            caption: NativeText.english ? (root.recording ? "Pause" : "Resume") : (root.recording ? "暂停记录" : "开启记录");
+            ink: DeckColors.teal;
+        }
+        HistoryButton { x: 406px; y: 13px; width: 36px; height: 32px; caption: "×"; }
+        for name[i] in (NativeText.english ? ["All","Text","Pics","Pins"] : ["全部", "文字", "图片", "固定"]): Rectangle {
+            x: 16px + i * 48px; y: 58px; width: 48px; height: 32px;
+            border-radius: 10px;
+            background: i == root.filter-index ? (DeckColors.dark ? #236158 : #163d3b) : transparent;
+            Label {
+                width: parent.width; height: parent.height;
+                text: name; ink: i == root.filter-index ? #ffffff : (DeckColors.dark ? DeckColors.hint : #5c6e80);
+                font-weight: i == root.filter-index ? 700 : 400;
+            }
+        }
+        Rectangle {
+            x: 218px; y: 58px; width: 220px; height: 32px;
+            border-radius: 10px; border-width: 1px; border-color: DeckColors.dark ? DeckColors.edge : #ccdcd9;
+            Label {
+                x: 8px; y: 1px; width: 38px; height: 30px;
+                text: NativeText.english ? "Find" : "搜索"; ink: DeckColors.teal; font-size: 13px;
+            }
+        }
+
+        if root.rows.length == 0 : Label {
+            x: 16px; y: 200px; width: 222px; height: 42px;
+            text: NativeText.english ? "No matching items" : "暂无匹配记录"; ink: DeckColors.dark ? DeckColors.hint : #6a7d84;
+        }
+        for entry[i] in root.rows: Rectangle {
+            x: 16px; y: 101px + i * 39px; width: 222px; height: 37px;
+            border-radius: 10px;
+            background: i == root.selected ? (DeckColors.dark ? DeckColors.mint : #e4f4ef) : DeckColors.canvas;
+            if i == root.selected : Rectangle {x:0px;y:7px;width:3px;height:23px;border-radius:1px;background:DeckColors.dark ? DeckColors.teal : #008579;}
+            Rectangle {
+                x: 9px; y: 6px; width: 25px; height: 25px; border-radius: 7px;
+                background: entry.picture ? (DeckColors.dark ? #41395d : #ede9fe) : (DeckColors.dark ? DeckColors.soft : #edf2f5);
+                Label {
+                    width: parent.width; height: parent.height;
+                    text: NativeText.english ? (entry.picture ? "IMG" : "Aa") : (entry.picture ? "图" : "文"); font-size: NativeText.english && entry.picture ? 11px : 13px;
+                    ink: entry.picture ? (DeckColors.dark ? #dac7ff : #7352b2) : (DeckColors.dark ? DeckColors.caption : #476176);
+                }
+            }
+            Label {
+                x: 43px; y: 0px; width: entry.pinned ? 134px : 170px; height: 37px;
+                text: entry.title; label-align: left; font-size: 13px;
+                ink: i == root.selected ? (DeckColors.dark ? DeckColors.teal : #00685f) : (DeckColors.dark ? DeckColors.ink : #21363f);
+            }
+            if entry.pinned : Label {
+                x: 181px; y: 0px; width: 36px; height: 37px;
+                text: NativeText.english ? "Pinned" : "固定"; ink: DeckColors.dark ? #ffda92 : #99701b; font-size: NativeText.english ? 10px : 12px;
+            }
+        }
+        Rectangle {
+            x: 250px; y: 101px; width: 192px; height: 166px;
+            background: DeckColors.dark ? DeckColors.soft : #f5f7f7; border-radius: 12px;
+            border-width: 1px; border-color: DeckColors.dark ? DeckColors.edge : #e1ebea;
+            Label {
+                x: 12px; y: 5px; width: 88px; height: 24px;
+                text: NativeText.english ? "Preview" : "预览";
+                ink: DeckColors.dark ? DeckColors.hint : #577377; font-size: 12px; label-align: left;
+            }
+            if root.has-item : HistoryButton {
+                x: 106px; y: 4px; width: 80px; height: 24px;
+                caption: NativeText.english ? (root.picture ? "Float" : "Edit F2") : (root.picture ? "贴到桌面" : "编辑 F2");
+                ink: DeckColors.teal;
+            }
+            if root.has-item && root.picture : Image {
+                x: 10px; y: 31px; width: 172px; height: 125px;
+                image-fit: contain; source: root.preview;
+            }
+            if !root.has-item : Label {
+                x: 6px; y: 55px; width: 180px; height: 48px;
+                text: NativeText.english ? (root.recording ? "Waiting for new clips" : "Click Start history") : (root.recording ? "等待新记录" : "点击下方「开启记录」");
+                ink: DeckColors.dark ? DeckColors.hint : #7c9195; font-size: 13px;
+            }
+            for line[i] in root.lines: Label {
+                x: 12px; y: 30px + i * 21px; width: 168px; height: 21px;
+                text: root.picture || !root.has-item || i >= 6 ? "" : line;
+                label-align: left; font-size: 13px;
+            }
+        }
+        HistoryButton {
+            x: 250px; y: 276px; width: 94px; height: 32px;
+            caption: NativeText.english ? (root.has-item && root.pinned ? "Unpin" : "Pin") : (root.has-item && root.pinned ? "取消固定" : "固定");
+            ink: root.has-item ? DeckColors.teal : DeckColors.disabled;
+        }
+        HistoryButton {
+            x: 348px; y: 276px; width: 94px; height: 32px;
+            caption: NativeText.english ? "Delete" : "删除"; ink: root.has-item ? (DeckColors.dark ? #ffb5a6 : #a14e3b) : DeckColors.disabled;
+        }
+        HistoryButton {
+            x: 250px; y: 317px; width: 192px; height: 40px;
+            caption: NativeText.english ? "Paste" : "粘贴"; ink: white;
+            background: root.has-item ? #10685f : (DeckColors.dark ? #435469 : #b9caca);
+        }
+        Rectangle {
+            x: 18px; y: 376px; width: 422px; height: 1px; background: DeckColors.dark ? DeckColors.edge : #e3ecec;
+        }
+        HistoryButton { x: 16px; y: 390px; width: 56px; height: 34px; caption: NativeText.english ? "Prev" : "上一页"; }
+        Label {
+            x: 72px; y: 390px; width: 64px; height: 34px;
+            text: root.page-label; ink: DeckColors.dark ? DeckColors.caption : #516674; font-size: 13px;
+        }
+        HistoryButton { x: 136px; y: 390px; width: 56px; height: 34px; caption: NativeText.english ? "Next" : "下一页"; }
+        Label {
+            x: 202px; y: 390px; width: 240px; height: 34px;
+            label-align: right; ink: DeckColors.dark ? DeckColors.hint : #536970; font-size: 13px;
+            text: root.status;
+        }
+        if root.editing : Rectangle {
+            width: 458px; height: 440px; background: DeckColors.canvas;
+            Label {
+                x: 18px; y: 10px; width: 140px; height: 36px;
+                text: NativeText.english ? "Edit before paste" : "粘贴前编辑"; font-size: NativeText.english ? 16px : 18px; font-weight: 600; label-align: left;
+            }
+            Label {
+                x: 158px; y: 10px; width: 282px; height: 36px;
+                text: root.status; font-size: 13px; ink: DeckColors.dark ? DeckColors.hint : #536970; label-align: right;
+            }
+            Rectangle {
+                x: 16px; y: 52px; width: 426px; height: 272px;
+                border-radius: 10px; border-width: 1px; border-color: DeckColors.dark ? #608f93 : #acd6d0;
+            }
+            for name[i] in (NativeText.english ? ["Trim lines","Drop blanks","Join lines","Reset"] : ["去行首尾空白", "去空行", "合为一行", "恢复原文"]): HistoryButton {
+                x: 16px + i * 108px; y: 334px; width: 102px; height: 32px; caption: name;
+            }
+            HistoryButton { x: 16px; y: 386px; width: 112px; height: 38px; caption: NativeText.english ? "Cancel  Esc" : "取消  Esc"; }
+            HistoryButton {
+                x: 276px; y: 386px; width: 166px; height: 38px;
+                caption: NativeText.english ? "Paste copy  F8" : "粘贴副本  F8"; ink: white; background: #10685f;
+            }
+        }
+    }

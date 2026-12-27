@@ -1,0 +1,15 @@
+/target/
+/.venv/
+__pycache__/
+*.pyc
+*.log
+*.zip
+*.exe
+*.dpapi
+*.fdhist
+*.fdpin
+*.fdshots
+layout.tsv
+.env
+/translation/*
+!/translation/NOTICE.md
