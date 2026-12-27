@@ -4,6 +4,8 @@
 
 在源码根目录使用 PowerShell 7、Python 3.13 x64（含 Tk）、Rust stable MSVC、rustfmt、Visual Studio C++ 构建工具和 .NET Framework 4.x。先按 README 的「构建与复现」安装 requirements-ci.txt，再运行 `./ci.ps1`。已有 Cargo 依赖缓存时可用 `./ci.ps1 -Offline`。成品放在 target/packages。构建和测试不会发布版本。
 
+录屏测试需要 PATH 中有支持 libx264 和 AAC 的 [FFmpeg](https://ffmpeg.org/download.html)。GitHub Actions 在运行器临时目录安装并核对固定版本，Connect 构建产物仍由使用者另备 FFmpeg。
+
 ## 从 Connect 和独立组件组装 Compact
 
 先运行上面的 Connect 构建。准备可信的 Windows x64 组件目录或仅含组件的 ZIP，根层包括 runtime、ocr 和 tools。这些第三方文件需另备，源码包只附 compact-dependencies.json 清单。清单按文件记录长度和 SHA256。目录模式只读取清单中的文件，ZIP 模式还拒绝额外成员。不要把个人数据放入构建目录。此流程不依赖上一版 FlowDeck，不安装本地翻译模型。

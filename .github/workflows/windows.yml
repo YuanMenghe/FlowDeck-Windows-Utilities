@@ -29,6 +29,22 @@ jobs:
           if ($LASTEXITCODE) { throw 'Rust setup failed' }
           python -m pip install --only-binary=:all: -r requirements-ci.txt
           if ($LASTEXITCODE) { throw 'Python dependency setup failed' }
+      - name: Prepare FFmpeg for recording tests
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg-9.1-essentials_build.zip'
+          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+          $sha256 = 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
+          Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
+              throw 'FFmpeg archive checksum mismatch'
+          }
+          $directory = Join-Path $env:RUNNER_TEMP 'flowdeck-test-ffmpeg'
+          Expand-Archive -LiteralPath $zip -DestinationPath $directory
+          $bin = Join-Path $directory 'ffmpeg-9.1-essentials_build/bin'
+          & (Join-Path $bin 'ffmpeg.exe') -version
+          if ($LASTEXITCODE) { throw 'FFmpeg failed to start' }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
       - name: Build, test and inspect local archives
         shell: pwsh
         env:
