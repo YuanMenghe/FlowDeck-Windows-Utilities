@@ -6,9 +6,27 @@ from unittest.mock import Mock, patch
 import unittest
 import layout_ui as l
 
+def existing_two_page_layout(test):
+    """Supply the historical defaults to tests written for an existing layout."""
+    decode = l.decode_layout
+    rows = [[(name,name,name) for name in group] for group in l.DEFAULT]
+    legacy = l.encode_layout(l.Pages(l.DEFAULT_PAGES),rows)
+    patcher = patch.object(l,"decode_layout",side_effect=lambda data:decode(legacy if data is None else data))
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
+class StarterLayout(unittest.TestCase):
+    def test_one_page_preserves_all_five_office_actions(self):
+        pages, rows = l.decode_layout(None)
+        self.assertEqual(pages, l.DEFAULT_PAGES[:1])
+        self.assertEqual([entry[0] for entry in rows[1]],list(l.DEFAULT[1]+l.DEFAULT[2]))
+        self.assertEqual(l.decode_layout(l.serialize(rows)), (pages, rows))
+
 
 class Pages(unittest.TestCase):
     def setUp(self):
+        existing_two_page_layout(self)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.path = Path(d.name)/"layout.tsv"
@@ -433,7 +451,7 @@ sys.path.insert(0,sys.argv[1])
 import layout_ui as l
 path=Path(sys.argv[2])
 pages,g=l.decode_layout(None)
-g[2][0]=('批量重命名','文件改名','批量重命名')
+g[1][2]=('批量重命名','文件改名','批量重命名')
 path.with_suffix('.ready').touch()
 l.save(path,None,g,pages=pages,merge=True)
 """
@@ -448,12 +466,14 @@ l.save(path,None,g,pages=pages,merge=True)
             self.assertTrue(ready.exists())
             time.sleep(.15)
             self.assertFalse(self.path.exists())
-            self.groups[1][0]=("PDF 工具","PDF 助手","PDF 工具")
-            l.save(self.path,None,self.groups,pages=self.pages)
+            pages=l.Pages(l.DEFAULT_PAGES[:1])
+            rows=[self.groups[0],self.groups[1]+self.groups[2]]
+            rows[1][0]=("PDF 工具","PDF 助手","PDF 工具")
+            l.save(self.path,None,rows,pages=pages)
         self.assertEqual(p.wait(10),0)
         pages,groups=l.decode_layout(self.path.read_bytes())
         self.assertEqual(groups[1][0][1],"PDF 助手")
-        self.assertEqual(groups[2][0][1],"文件改名")
+        self.assertEqual(groups[1][2][1],"文件改名")
 
     def test_local_shortcuts(self):
         import notes_ui,portable_ui,os

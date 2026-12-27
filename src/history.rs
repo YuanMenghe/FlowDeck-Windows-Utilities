@@ -10,6 +10,8 @@ const PASTE_FOCUS_SETTLE_MS: u64 = 50;
 pub mod draft;
 #[path = "history_test.rs"]
 pub mod experiment;
+#[path = "history_hover.rs"]
+pub(super) mod hover;
 #[cfg(test)]
 #[path = "rich_paste_fixture.rs"]
 mod rich_paste_fixture;
@@ -19,7 +21,7 @@ pub(super) mod word_paste;
 use crate::store::retention::{Limits, AGES, COUNTS, SIZES};
 use crate::{
     slint_ui::{HistoryRow, Panel},
-    store::{Content, PreviewFile, Store},
+    store::{Content, PinMove, PreviewFile, Store},
 };
 use slint::{Image, ModelRc, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::path::PathBuf;
@@ -50,6 +52,19 @@ enum HistoryClick {
 }
 
 #[derive(Clone, Copy)]
+struct PinDrag {
+    id: u64,
+    start: (i32, i32),
+    moved: bool,
+}
+
+impl PinDrag {
+    fn moved_to(self, (x, y): (i32, i32)) -> bool {
+        self.moved || x.abs_diff(self.start.0) > 4 || y.abs_diff(self.start.1) > 4
+    }
+}
+
+#[derive(Clone, Copy)]
 struct PendingShortcut {
     target: HWND,
     pid: u32,
@@ -68,6 +83,8 @@ struct PreviewJob {
 pub(super) const PREVIEW_READY: u32 = WM_APP + 84;
 
 thread_local! {
+ static DRAG:Cell<Option<PinDrag>>=const{Cell::new(None)};
+ static DROP_ROW:Cell<i32>=const{Cell::new(-1)};
  static PREVIEW_JOB:RefCell<Option<PreviewJob>>=const{RefCell::new(None)};
  static OPEN:Cell<bool>=const{Cell::new(false)};
  static DATA:RefCell<History>=RefCell::new(History::default());
@@ -95,6 +112,68 @@ pub(super) fn shortcut_pending() -> bool {
 #[cfg(test)]
 pub fn fixture_counts() -> (usize, usize, usize) {
     DATA.with_borrow(|d| (d.ids.len(), d.pos, d.kind))
+}
+
+#[cfg(test)]
+pub(super) unsafe fn fixture_pin_drag_and_hover(h: HWND) {
+    let long = "Hover fixture\n".repeat(300) + "end of hover fixture 🖼";
+    let dir = std::env::current_dir()
+        .unwrap()
+        .join("pin-drag-hover-fixture");
+    let fixture = History {
+        db: Some(Store::open(dir.clone()).unwrap()),
+        ..History::default()
+    };
+    let original = DATA.replace(fixture);
+    let (long_id, short_id, selected_id) = DATA.with_borrow_mut(|d| {
+        let db = d.db.as_mut().unwrap();
+        let mut pin = |text| {
+            db.insert(Content::Text(text)).unwrap();
+            let id = db.entries.iter().find(|e| !e.pinned).unwrap().id;
+            db.toggle(id).unwrap();
+            id
+        };
+        let long_id = pin(long.clone());
+        let short_id = pin("Selected hover fixture".into());
+        d.rebuild(Some(short_id));
+        d.choose(0);
+        (long_id, short_id, d.id().unwrap())
+    });
+    assert_eq!(selected_id, short_id);
+    hover::show_at(h, 60, 152);
+    DATA.with_borrow(|d| {
+        assert_eq!(d.preview_id(), Some(long_id));
+        assert_eq!(d.explicit_id(), Some(short_id));
+    });
+    let edit = hover::edit();
+    assert_ne!(IsWindowVisible(edit), 0);
+    let len = GetWindowTextLengthW(edit);
+    let mut data = vec![0u16; (len + 1) as usize];
+    assert_eq!(GetWindowTextW(edit, data.as_mut_ptr(), len + 1), len);
+    assert_eq!(
+        String::from_utf16(&data[..len as usize]).unwrap(),
+        long.replace('\n', "\r\n")
+    );
+    hover::show_at(h, 260, 160);
+    assert_eq!(hover::item(), Some(long_id));
+    hover::clear(h);
+    assert_eq!(IsWindowVisible(edit), 0);
+    let mouse = |message, y| {
+        let dpi = popup::dpi(h);
+        let point = view::px(60, dpi) as isize | ((view::px(y, dpi) as isize) << 16);
+        SendMessageW(h, message, 0, point);
+    };
+    mouse(WM_LBUTTONDOWN, 152);
+    mouse(WM_MOUSEMOVE, 120);
+    assert_eq!(DROP_ROW.get(), 0);
+    mouse(WM_LBUTTONUP, 120);
+    DATA.with_borrow(|d| {
+        assert_eq!(d.ids[..2], [long_id, short_id]);
+        assert_eq!(d.explicit_id(), Some(long_id));
+    });
+    drop(DATA.replace(original));
+    std::fs::remove_dir_all(dir).unwrap();
+    update(h, |_| {});
 }
 
 #[cfg(test)]
@@ -151,6 +230,20 @@ fn image_size(query: &str) -> Option<(u32, u32)> {
 }
 
 impl History {
+    fn hover_index(&self) -> Option<usize> {
+        let id = hover::item()?;
+        self.ids
+            .get(self.pos / ROWS_PER_PAGE * ROWS_PER_PAGE..)?
+            .iter()
+            .take(ROWS_PER_PAGE)
+            .position(|&visible| visible == id)
+    }
+
+    fn preview_id(&self) -> Option<u64> {
+        self.hover_index()
+            .and_then(|_| hover::item())
+            .or_else(|| self.id())
+    }
     fn clear_snapshot(&self) -> Result<Vec<(u64, bool)>, &'static str> {
         if self.kind != 0 || !self.query.is_empty() {
             return Err("请先回到全部并清除搜索");
@@ -784,6 +877,10 @@ pub fn hide() {
         draft::finish();
     }
     OPEN.set(false);
+    unsafe {
+        cancel_drag(WIN.get());
+        hover::clear(WIN.get());
+    }
     DATA.with_borrow_mut(|d| {
         if let Some(db) = &mut d.db {
             db.trim_previews();
@@ -801,6 +898,7 @@ pub unsafe fn close(h: HWND) {
     ShowWindow(h, SW_HIDE);
 }
 pub fn filter(h: HWND, value: String) {
+    unsafe { hover::clear(h) };
     update(h, |d| {
         d.filter_text(&value);
         d.status = if d.ids.is_empty() {
@@ -814,6 +912,7 @@ pub fn step(h: HWND, delta: isize) {
     if draft::active() {
         return;
     }
+    unsafe { hover::clear(h) };
     update(h, |d| {
         let pos = d
             .pos
@@ -985,7 +1084,11 @@ pub(super) unsafe fn preview_ready(h: HWND) {
     }
     DATA.with_borrow_mut(|d| {
         if let Some(db) = &d.db {
-            if d.id().and_then(|id| db.large_preview_file(id)).as_ref() == Some(&job.file) {
+            if d.preview_id()
+                .and_then(|id| db.large_preview_file(id))
+                .as_ref()
+                == Some(&job.file)
+            {
                 match result {
                     Ok(Ok(content)) => db.cache_preview(job.file.id, content),
                     _ => d.failed_preview = Some(job.file),
@@ -1113,6 +1216,9 @@ pub fn sync(ui: &Panel) {
         let mut preview_status = None;
         let mut fixed = false;
         let mut pic = false;
+        let mut preview_picture = false;
+        let hover_index = d.hover_index();
+        let preview_id = d.preview_id();
         if let Some(db) = &d.db {
             for &id in d.ids.iter().skip(page * ROWS_PER_PAGE).take(ROWS_PER_PAGE) {
                 if let Some(e) = db.entries.iter().find(|e| e.id == id) {
@@ -1127,8 +1233,15 @@ pub fn sync(ui: &Panel) {
                     });
                     if d.id() == Some(id) {
                         fixed = e.pinned;
+                        pic = e.dims.is_some();
+                    }
+                    if preview_id == Some(id) {
                         if e.dims.is_none() {
-                            let chars: Vec<_> = e.summary.chars().take(72).collect();
+                            let chars: Vec<_> = e
+                                .summary
+                                .chars()
+                                .take(if hover_index.is_some() { 0 } else { 72 })
+                                .collect();
                             for part in chars.chunks(12) {
                                 lines.push(
                                     part.iter()
@@ -1138,7 +1251,7 @@ pub fn sync(ui: &Panel) {
                                 );
                             }
                         } else {
-                            pic = true;
+                            preview_picture = true;
                             match visible_preview(db, id, d.failed_preview.as_ref()) {
                                 Ok(Some(Content::Image {
                                     width,
@@ -1180,6 +1293,10 @@ pub fn sync(ui: &Panel) {
         ui.set_thumbnail(preview);
         ui.set_preview_lines(ModelRc::new(VecModel::from(lines)));
         ui.set_is_image(pic);
+        ui.set_preview_picture(preview_picture);
+        ui.set_history_hover(hover_index.map_or(-1, |row| row as i32));
+        ui.set_history_preview_actions(preview_id == d.id());
+        ui.set_history_drop(DROP_ROW.get());
         ui.set_is_fixed(fixed);
         ui.set_show_history(true);
     });
@@ -1214,6 +1331,9 @@ pub unsafe fn record_own(h: HWND, c: Content) {
     }
 }
 pub unsafe fn timer(h: HWND, n: usize) -> bool {
+    if hover::timer(h, n) {
+        return true;
+    }
     if n == PASTE_TIMER {
         finish_shortcut(h);
         return true;
@@ -2591,18 +2711,174 @@ fn over_paste(x: i32, y: i32) -> bool {
     (250..442).contains(&x) && (317..357).contains(&y)
 }
 
+fn row_at(x: i32, y: i32) -> Option<usize> {
+    let offset = y - ROW_TOP;
+    ((16..238).contains(&x)
+        && (0..ROW_PITCH * ROWS_PER_PAGE as i32).contains(&offset)
+        && offset % ROW_PITCH < ROW_HEIGHT)
+        .then(|| (offset / ROW_PITCH) as usize)
+}
+
+fn pinned_at(x: i32, y: i32) -> Option<u64> {
+    let row = row_at(x, y)?;
+    DATA.with_borrow(|d| {
+        let id = *d.ids.get(d.pos / ROWS_PER_PAGE * ROWS_PER_PAGE + row)?;
+        d.db.as_ref()?
+            .entries
+            .iter()
+            .any(|e| e.pinned && e.id == id)
+            .then_some(id)
+    })
+}
+
+fn set_drop(h: HWND, row: i32) {
+    if DROP_ROW.replace(row) != row {
+        DATA.with_borrow_mut(|d| d.dirty = true);
+        unsafe {
+            InvalidateRect(h, null(), 0);
+        }
+    }
+}
+
+pub(super) unsafe fn cancel_drag(h: HWND) {
+    DRAG.take();
+    if !h.is_null() && GetCapture() == h {
+        ReleaseCapture();
+    }
+    set_drop(h, -1);
+}
+
+pub(super) unsafe fn pointer_move(h: HWND, l: isize) {
+    let (x, y) = pointer_position(h, l);
+    if let Some(mut drag) = DRAG.get() {
+        drag.moved = drag.moved_to((x, y));
+        DRAG.set(Some(drag));
+        if drag.moved {
+            hover::clear(h);
+            let row = pinned_at(x, y)
+                .filter(|&id| id != drag.id)
+                .and_then(|_| row_at(x, y))
+                .map_or(-1, |row| row as i32);
+            set_drop(h, row);
+        }
+    } else {
+        hover::watch(h, x, y);
+    }
+}
+
+fn reorder_pin(h: HWND, id: u64, direction: PinMove) {
+    update(h, |d| {
+        match d.db.as_mut().map(|db| db.move_pin(id, direction)) {
+            Some(Ok(true)) => {
+                d.rebuild(Some(id));
+                d.choose(d.pos);
+                d.status = "双击或 Enter 粘贴";
+            }
+            Some(Err(_)) => d.status = "固定顺序未能保存",
+            _ => {}
+        }
+    });
+}
+
+pub(super) unsafe fn right_click(h: HWND, l: isize) {
+    if draft::active() {
+        return;
+    }
+    let (x, y) = pointer_position(h, l);
+    let Some(id) = pinned_at(x, y) else { return };
+    let Some((first, last)) = DATA.with_borrow(|d| {
+        let entries = &d.db.as_ref()?.entries;
+        let index = entries.iter().position(|e| e.id == id)?;
+        Some((
+            index == 0,
+            !entries.get(index + 1).is_some_and(|e| e.pinned),
+        ))
+    }) else {
+        return;
+    };
+    hover::clear(h);
+    DATA.with_borrow_mut(|d| d.first_click = None);
+    native::with_modal(|| {
+        let mut point = zeroed();
+        if GetCursorPos(&mut point) == 0 {
+            return;
+        }
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        for (command, zh, en, disabled) in [
+            (1, "置于固定区顶部", "Move to top of pins", first),
+            (2, "上移一位", "Move up", first),
+            (3, "下移一位", "Move down", last),
+            (4, "置于固定区底部", "Move to bottom of pins", last),
+        ] {
+            let label: Vec<u16> = if language::english() { en } else { zh }
+                .encode_utf16()
+                .chain([0])
+                .collect();
+            AppendMenuW(
+                menu,
+                MF_STRING | if disabled { MF_GRAYED } else { 0 },
+                command,
+                label.as_ptr(),
+            );
+        }
+        let selected = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+            point.x,
+            point.y,
+            0,
+            h,
+            null(),
+        );
+        DestroyMenu(menu);
+        if active() {
+            if let Some(direction) = match selected {
+                1 => Some(PinMove::Top),
+                2 => Some(PinMove::Up),
+                3 => Some(PinMove::Down),
+                4 => Some(PinMove::Bottom),
+                _ => None,
+            } {
+                reorder_pin(h, id, direction);
+            }
+        }
+    });
+}
+
 pub unsafe fn pointer_down(h: HWND, l: isize) {
     let (x, y) = pointer_position(h, l);
     let on_paste = over_paste(x, y) && !draft::active();
     DATA.with_borrow_mut(|d| {
         d.paste_press = if on_paste { d.id() } else { None };
     });
+    if !draft::active() {
+        if let Some(id) = pinned_at(x, y) {
+            SetCapture(h);
+            DRAG.set(Some(PinDrag {
+                id,
+                start: (x, y),
+                moved: false,
+            }));
+        }
+    }
 }
 
 pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
     let (first, paste_press) =
         DATA.with_borrow_mut(|d| (d.first_click.take(), d.paste_press.take()));
     let (x, y) = pointer_position(h, l);
+    if let Some(drag) = DRAG.get() {
+        cancel_drag(h);
+        if drag.moved_to((x, y)) {
+            if let Some(target) = pinned_at(x, y) {
+                reorder_pin(h, drag.id, PinMove::To(target));
+            }
+            return;
+        }
+    }
     let inside = |a, b, w, t| x >= a && x < a + w && y >= b && y < b + t;
     if draft::active() {
         if !double {
@@ -2610,12 +2886,8 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
         }
         return;
     }
-    if inside(16, ROW_TOP, 222, ROW_PITCH * ROWS_PER_PAGE as i32)
-        && (y - ROW_TOP) % ROW_PITCH < ROW_HEIGHT
-    {
-        let row = DATA.with_borrow(|d| {
-            d.pos / ROWS_PER_PAGE * ROWS_PER_PAGE + ((y - ROW_TOP) / ROW_PITCH) as usize
-        });
+    if let Some(index) = row_at(x, y) {
+        let row = DATA.with_borrow(|d| d.pos / ROWS_PER_PAGE * ROWS_PER_PAGE + index);
         // Clipboard updates and filtering can move another item under the
         // pointer between WM_LBUTTONUP and WM_LBUTTONDBLCLK.
         if double {
@@ -2639,6 +2911,9 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
     } else if inside(260, 132, 172, 125) {
         let image = DATA.with_borrow(|d| {
             let id = d.id()?;
+            if d.preview_id() != Some(id) {
+                return None;
+            }
             d.db.as_ref()?
                 .entries
                 .iter()
@@ -2657,7 +2932,8 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
                 DATA.with_borrow_mut(|d| d.first_click = click);
             }
         }
-    } else if !double && inside(356, 105, 80, 24) {
+    } else if !double && inside(356, 105, 80, 24) && DATA.with_borrow(|d| d.preview_id() == d.id())
+    {
         let picture = DATA.with_borrow(|d| {
             let id = d.id()?;
             d.db.as_ref()?
@@ -2676,6 +2952,7 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
     } else if inside(96, 13, 84, 33) {
         native::with_modal(|| clear_menu(h));
     } else if inside(16, 58, 192, 32) {
+        hover::clear(h);
         update(h, |d| {
             d.kind = ((x - 16) / 48) as usize;
             d.rebuild(None);

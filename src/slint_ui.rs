@@ -52,7 +52,7 @@ slint::slint! {
         out property <color> soft: dark ? #273544 : #f0f5f6;
         out property <color> disabled: dark ? #8899ac : #99a6ac;
     }
-    export struct ActionData { title: string, glyph: image, chip: color, status: string }
+    export struct ActionData { title: string, glyph: image, chip: color, feishu: bool }
 
     export global NativeText {
         in property <bool> english;
@@ -76,6 +76,7 @@ slint::slint! {
         in property <ActionData> action;
         in property <bool> hot;
         in property <bool> recommended;
+        in property <string> feishu-state;
         width: 100px; height: 86px;
         background: hot ? DeckColors.hover : (recommended ? DeckColors.mint : transparent);
         border-radius: 12px;
@@ -95,10 +96,9 @@ slint::slint! {
             text: root.action.title; font-size: 12px;
             font-weight: 400; ink: root.hot ? DeckColors.blue : DeckColors.caption;
         }
-        if root.action.status != "" : Label {
-            x: 0px; y: 68px; width: 100px; height: 17px;
-            text: root.action.status; font-size: 11px;
-            ink: root.action.status == "未绑定" || root.action.status == "待实现" ? DeckColors.muted : (root.action.status == "ID 无效" || root.action.status == "读取失败" || root.action.status == "目录异常" ? (DeckColors.dark ? #ffc591 : #aa4400) : DeckColors.teal);
+        if root.action.feishu && root.feishu-state != "" : Label {
+            x: 0px; y: 46px; width: parent.width; height: 10px;
+            text: root.feishu-state; font-size: 10px; ink: DeckColors.teal;
         }
     }
 
@@ -109,6 +109,10 @@ slint::slint! {
         in property <bool> editing-history;
         in property <[HistoryRow]> records;
         in property <int> cursor-index;
+        in property <int> history-hover: -1;
+        in property <int> history-drop: -1;
+        in property <bool> preview-picture: root.is-image;
+        in property <bool> history-preview-actions;
         in property <int> kind;
         in property <int> amount;
         in property <string> paging;
@@ -127,6 +131,7 @@ slint::slint! {
         in property <int> page-count;
         in property <string> heading;
         in property <string> suggestion;
+        in property <string> feishu-state;
         in property <int> recommended: -1;
         in property <int> hovered;
         in property <bool> middle;
@@ -141,6 +146,7 @@ slint::slint! {
             x:10px+mod(i,4)*96px;y:46px+floor(i/4)*60px;width:92px;height:56px;
             action:entry;hot:root.hovered==i;
             recommended:root.recommended==i;
+            feishu-state:root.feishu-state;
         }
         Rectangle{x:0px;y:224px;width:400px;height:32px;
             Label{x:20px;width:root.page<0?360px:root.suggestion==""?210px:105px;height:32px;label-align:left;font-weight:500;font-size:13px;
@@ -168,6 +174,7 @@ slint::slint! {
             width:92px;height:56px;
             action: entry; hot: root.hovered == i+12;
             recommended:root.recommended==i+12;
+            feishu-state:root.feishu-state;
         }
         if root.show-history : History {
             editing: root.editing-history;
@@ -176,6 +183,8 @@ slint::slint! {
             total:root.amount; page-label:root.paging; recording:root.listening;
             status:root.feedback; preview:root.thumbnail; lines:root.preview-lines;
             picture:root.is-image; pinned:root.is-fixed;
+            preview-picture:root.preview-picture; hovered:root.history-hover; drop-row:root.history-drop;
+            preview-actions:root.history-preview-actions;
         }
     }
 }
@@ -347,7 +356,7 @@ impl Renderer {
                     let (caption,symbol)=crate::layout::display(title);
                     let (bg, _) = PALETTE[icon(symbol).1];
                     ActionData {
-                        status:"".into(),
+                        feishu:title == "飞书消息切换",
                         title: caption.into(),
                         glyph: Image::load_from_svg_data(crate::icons::svg(symbol)).expect("SVG"),
                         chip: Color::from_argb_encoded(0xff000000 | bg),
@@ -416,7 +425,7 @@ fn tiles(range:std::ops::Range<usize>)->ModelRc<ActionData>{
         let Some(action)=crate::layout::item(slot) else {return ActionData::default();};
         let (title,symbol)=crate::layout::display(action);
         let (bg,_) = PALETTE[icon(symbol).1];
-        ActionData{status:"".into(),title:title.into(),glyph:Image::load_from_svg_data(crate::icons::svg(symbol)).expect("SVG"),chip:Color::from_argb_encoded(0xff000000|bg)}
+        ActionData{feishu:action == "飞书消息切换",title:title.into(),glyph:Image::load_from_svg_data(crate::icons::svg(symbol)).expect("SVG"),chip:Color::from_argb_encoded(0xff000000|bg)}
     }).collect::<Vec<_>>();
     ModelRc::new(VecModel::from(items))
 }
@@ -466,7 +475,13 @@ pub unsafe fn draw(
         }
         ui.panel.set_hovered(hover);
         ui.panel.set_recommended(crate::suggest::visible(page));
-        ui.panel.set_suggestion(crate::suggest::shortcut(page).map(|a|format!("{} ↗",crate::layout::display(a).0)).unwrap_or_default().into());
+        ui.panel.set_feishu_state(crate::notes::feishu_recent().into());
+        let suggestion = match crate::suggest::shortcut(page) {
+            Some(crate::suggest::Shortcut::Action(a)) => format!("{} ↗", crate::layout::display(a).0),
+            Some(crate::suggest::Shortcut::Page(p)) => format!("{} ↗", crate::language::heading(crate::layout::page(p))),
+            None => String::new(),
+        };
+        ui.panel.set_suggestion(suggestion.into());
         ui.panel.set_middle(middle);
         ui.panel.set_listening(clip);
         ui.panel

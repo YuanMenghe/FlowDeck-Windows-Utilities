@@ -1,4 +1,4 @@
-"""Measure packaged Windows tray processes without global input/clipboard hooks."""
+"""Measure packaged Windows resident processes without registering a Shell icon."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -18,7 +18,8 @@ def measure(folder,offline,*,launch_from=None):
     work=folder if launch_from is None else launch_from
     env={key:os.environ[key] for key in ("SystemRoot","WINDIR","COMSPEC","TMP","TEMP")}
     env.update(PATH=str(Path(env["SystemRoot"])/"System32"),
-               LOCALAPPDATA=str(work/"isolated-profile"),APPDATA=str(work/"isolated-profile"))
+               LOCALAPPDATA=str(work/"isolated-profile"),APPDATA=str(work/"isolated-profile"),
+               FLOWDECK_PROFILE_NO_TRAY="1")
     if launch_from is not None:
         env.update(USERPROFILE=str(work/"isolated-profile"),TMP=str(work),TEMP=str(work))
     if offline:

@@ -38,6 +38,7 @@ pub unsafe fn begin(h: HWND) {
     let Some(Content::Text(text)) = DATA.with_borrow(|d| d.db.as_ref()?.read(d.id()?).ok()) else {
         return;
     };
+    super::hover::clear(h);
     let text = windows_lines(&text);
     let value: Vec<_> = text.encode_utf16().chain([0]).collect();
     let e = CreateWindowExW(

@@ -602,15 +602,115 @@ def quick(folder,stop,*,scan=active_apps,devices=None,maximum=LIMIT):
         '音轨检查（不计程序补入的静音，检测到信号不代表人声清晰）\n'
         +'\n'.join(sorted(reports))+'\n\n'
         +('请检查\n'+'\n'.join(sorted(notes))+'\n\n' if notes else '')
-        +'将各 WAV 放在时间线的同一起点。系统输出含默认设备的应用和提示音，使用分轨时请静音总轨以免回声。\n'
+        +'各音轨从同一起点对齐。系统输出含默认设备的应用和提示音，使用分轨时请静音总轨以免回声。\n'
         '同一程序路径下连续的父子进程共用一轨。不同程序之间存在父子关系时，父进程轨也可能含子进程声音。\n'
         '短音效或新启动应用的开头可能只有总轨收录。\n',encoding='utf-8-sig')
     return 2 if notes else 0
 
 
-def tray_record():
+def directory_config():
+    return Path(os.environ["LOCALAPPDATA"]) / "FlowDeck" / "audio-directory.txt"
+
+
+def recording_directory():
+    try:
+        saved = Path(directory_config().read_text(encoding="utf8").strip())
+        if saved.is_absolute():
+            return saved
+    except (OSError, UnicodeError):
+        pass
+    return Path.home() / "Documents" / "会议录音"
+
+
+def set_recording_directory(directory):
+    directory = Path(directory).resolve(strict=True)
+    if not directory.is_dir():
+        raise NotADirectoryError(directory)
+    config = directory_config()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=config.parent, delete=False, mode="w", encoding="utf8") as stream:
+        pending = Path(stream.name)
+        try:
+            stream.write(str(directory))
+            stream.close()
+            pending.replace(config)
+        finally:
+            pending.unlink(missing_ok=True)
+    return directory
+
+
+def directory_settings(ui):
+    from tkinter import filedialog
+
+    ui.root.title("FlowDeck · 录音保存位置")
+    ui.section.configure(text="FLOWDECK    /    录音")
+    ui.page("录音保存位置")
+    current = ui.label(str(recording_directory()))
+
+    def choose():
+        directory = recording_directory()
+        directory = filedialog.askdirectory(
+            parent=ui.root, initialdir=str(directory if directory.is_dir() else directory.parent),
+            mustexist=True,
+        )
+        if not directory:
+            return
+        try:
+            saved = set_recording_directory(directory)
+        except OSError:
+            ui.msg.set("无法保存录音目录设置。")
+        else:
+            current.configure(text=str(saved))
+            ui.msg.set("下次录音使用此目录。")
+
+    ui.recording_actions([("选择文件夹…", choose, True), ("关闭", ui.close, False)])
+
+
+def save_recording(folder, tracks, status):
+    """Publish one lossless file before releasing any captured WAV."""
+    from video_record import encoder, HIDDEN
+
+    recording = folder.parent / ("录音-" + folder.name + ".mka")
+    pending = folder / "recording.mka"
+    # Normal playback starts with the complete system mix. Other tracks stay selectable.
+    tracks = sorted(tracks, key=lambda entry: not entry[0].stem.startswith("系统输出"))
+    try:
+        command = [encoder(), "-v", "error", "-nostdin", "-n"]
+        for track, _ in tracks:
+            command.extend(["-i", str(track)])
+        for index, (track, _) in enumerate(tracks):
+            command.extend(["-map", f"{index}:a:0", f"-metadata:s:a:{index}", f"title={track.stem}"])
+        command.extend(["-c:a", "flac", "-compression_level", "3", str(pending)])
+        subprocess.run(command, check=True, timeout=600, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
+        if not pending.stat().st_size:
+            raise OSError("Empty recording")
+        pending.rename(recording)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        try:
+            pending.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+    report = folder / "录音说明.txt"
+    try:
+        if status:
+            report.rename(recording.with_suffix(".txt"))
+        else:
+            report.unlink(missing_ok=True)
+        for track, _ in tracks:
+            track.unlink()
+        folder.rmdir()
+    except OSError:
+        # The final recording is already safe. Preserve any remaining files.
+        pass
+    return True
+
+
+def tray_record(*, root=None):
     import sys
-    root=Path(os.environ['LOCALAPPDATA'])/'FlowDeck'/'Recordings'
+    root = recording_directory() if root is None else root
     root.mkdir(parents=True,exist_ok=True)
     folder=Path(tempfile.mkdtemp(dir=root,prefix=time.strftime('%Y%m%d-%H%M%S-')))
     stop=threading.Event()
@@ -621,10 +721,14 @@ def tray_record():
             stop.set()
     threading.Thread(target=watch,daemon=True).start()
     status=quick(folder,stop)
-    if available_wavs(folder):
+    tracks = available_wavs(folder)
+    if tracks:
+        if not save_recording(folder, tracks, status):
+            status = 3
         # Only the short session name crosses the worker stdout pipe.
         print(folder.name,flush=True)
-    return status
+        return status
+    return 1
 
 
 def session_name(value):

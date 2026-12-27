@@ -141,7 +141,11 @@ pub unsafe fn run(h: HWND, arg: &str) {
             base.join("isolated-profile").into_os_string()
         );
         assert!(history::prepare(h));
-        assert!(tray_icon(h, NIM_ADD, false));
+        // Distribution probes use throwaway executable paths. Explorer
+        // remembers those paths even after the benchmark deletes its icon.
+        if std::env::var("FLOWDECK_PROFILE_NO_TRAY").as_deref() != Ok("1") {
+            assert!(tray_icon(h, NIM_ADD, false));
+        }
         measure_idle(h, &mut out, "cold");
     }
     if path.ends_with(".join.bmp") {

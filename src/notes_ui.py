@@ -1057,6 +1057,9 @@ class Window:
         if mode.startswith("recorded_audio="):
             import app_audio
             return app_audio.recording_receipt(self,mode[15:])
+        if mode=="audio_directory":
+            import app_audio
+            return app_audio.directory_settings(self)
         if mode=="office_current":
             import office_current
             return office_current.present(self,origin)

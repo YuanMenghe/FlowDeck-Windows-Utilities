@@ -8,9 +8,6 @@ use std::{
 };
 static BUSY: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn helper_is_idle() -> bool {
-    !BUSY.load(Ordering::Acquire)
-}
 use std::sync::{LazyLock, Mutex};
 static CACHE: LazyLock<Mutex<ai_cache::AiCache>> = LazyLock::new(Default::default);
 
@@ -627,6 +624,83 @@ fn origin(mode: &str) -> String {
         format!("{},{},{}", s.target as usize, pid, s.shell_view)
     })
 }
+const FEISHU_RECENT_TIMER: usize = 65;
+const FEISHU_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+thread_local! {
+    static FEISHU_RECENT: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub(super) fn feishu_recent() -> &'static str {
+    match FEISHU_RECENT.get() {
+        Some(true) => language::text("刚确认·显示", "Recent: shown"),
+        Some(false) => language::text("刚确认·隐藏", "Recent: hidden"),
+        None => "",
+    }
+}
+
+fn read_feishu_recent(path: &std::path::Path) -> Option<(bool, u32)> {
+    let elapsed = std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .elapsed()
+        .ok()?;
+    let remaining = FEISHU_TTL.checked_sub(elapsed)?;
+    let active = match std::fs::read(path).ok()?.as_slice() {
+        b"show" => true,
+        b"hide" => false,
+        _ => return None,
+    };
+    Some((active, remaining.as_millis().max(1) as u32))
+}
+
+#[test]
+fn feishu_recent_expires_and_rejects_unknown_values() {
+    use std::{fs, time::SystemTime};
+    let path = std::env::temp_dir().join(format!("fd-feishu-status-{}", std::process::id()));
+    fs::write(&path, b"show").unwrap();
+    assert_eq!(read_feishu_recent(&path).map(|value| value.0), Some(true));
+    fs::write(&path, b"hide").unwrap();
+    assert_eq!(read_feishu_recent(&path).map(|value| value.0), Some(false));
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(SystemTime::now() - FEISHU_TTL * 2))
+        .unwrap();
+    assert_eq!(read_feishu_recent(&path), None);
+    fs::write(&path, b"unknown").unwrap();
+    assert_eq!(read_feishu_recent(&path), None);
+    fs::remove_file(path).unwrap();
+}
+
+pub(super) unsafe fn refresh_feishu(h: HWND) {
+    clear_feishu(h);
+    let path = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .map(|base| base.join("FlowDeck/feishu.recent"));
+    if let Some((active, timeout)) = path.as_deref().and_then(read_feishu_recent) {
+        if SetTimer(h, FEISHU_RECENT_TIMER, timeout, None) != 0 {
+            FEISHU_RECENT.set(Some(active));
+        }
+    }
+}
+
+pub(super) unsafe fn clear_feishu(h: HWND) {
+    if FEISHU_RECENT.replace(None).is_some() {
+        KillTimer(h, FEISHU_RECENT_TIMER);
+    }
+}
+
+pub(super) unsafe fn feishu_timer(h: HWND, timer: usize) -> bool {
+    if timer != FEISHU_RECENT_TIMER {
+        return false;
+    }
+    clear_feishu(h);
+    InvalidateRect(h, null(), 0);
+    true
+}
+
 fn desktop_notice(mode: &str, code: i32) -> Option<&'static str> {
     match (mode, code) {
         ("feishu", 41) => Some("飞书横幅已隐藏消息详情"),

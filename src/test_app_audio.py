@@ -26,6 +26,25 @@ class Process:
 
 
 class AudioTests(unittest.TestCase):
+    def test_audio_directory_is_saved_and_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(a.os.environ, LOCALAPPDATA=tmp):
+            folder = Path(tmp) / "会议 录音"
+            folder.mkdir()
+            self.assertEqual(a.set_recording_directory(folder), folder.resolve())
+            self.assertEqual(a.recording_directory(), folder.resolve())
+
+    def test_failed_archive_retains_wav_and_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            track = folder / "麦克风.wav"
+            report = folder / "录音说明.txt"
+            track.write_bytes(b"test data")
+            report.write_text("test report", encoding="utf8")
+            with patch("video_record.encoder", side_effect=RuntimeError("unavailable")):
+                self.assertFalse(a.save_recording(folder, [(track, 1)], 0))
+            self.assertTrue(track.is_file())
+            self.assertTrue(report.is_file())
+
     def test_wave_playback_closes_device_if_start_fails(self):
         player=a.WavePlayback()
         path=Path("C:/QA 空格/合成.wav")

@@ -130,6 +130,7 @@ pub fn history_status(value: &str) -> &str {
         "历史更新失败" => "History update failed",
         "已更新，超限旧记录已清理" => "Updated. Older items removed",
         "已更新固定状态" => "Pin status updated",
+        "固定顺序未能保存" => "Could not save pin order",
         "已删除" => "Deleted",
         "已清空未固定项" => "Unpinned items cleared",
         "已清空全部历史" => "History cleared",

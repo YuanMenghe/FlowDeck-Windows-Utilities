@@ -15,6 +15,8 @@
         width: 458px; height: 440px; background: DeckColors.canvas;
         in property <[HistoryRow]> rows;
         in property <int> selected: -1;
+        in property <int> hovered: -1;
+        in property <int> drop-row: -1;
         in property <int> filter-index;
         in property <int> total;
         in property <string> page-label;
@@ -24,6 +26,8 @@
         in property <image> preview;
         in property <[string]> lines;
         in property <bool> picture;
+        in property <bool> preview-picture;
+        in property <bool> preview-actions;
         in property <bool> pinned;
         private property <bool> has-item: selected >= 0 && selected < rows.length;
 
@@ -71,7 +75,9 @@
         for entry[i] in root.rows: Rectangle {
             x: 16px; y: 101px + i * 39px; width: 222px; height: 37px;
             border-radius: 10px;
-            background: i == root.selected ? (DeckColors.dark ? DeckColors.mint : #e4f4ef) : DeckColors.canvas;
+            background: i == root.selected ? (DeckColors.dark ? DeckColors.mint : #e4f4ef) : (i == root.hovered ? DeckColors.soft : DeckColors.canvas);
+            border-width: i == root.drop-row ? 1px : 0px;
+            border-color: DeckColors.teal;
             if i == root.selected : Rectangle {x:0px;y:7px;width:3px;height:23px;border-radius:1px;background:DeckColors.dark ? DeckColors.teal : #008579;}
             Rectangle {
                 x: 9px; y: 6px; width: 25px; height: 25px; border-radius: 7px;
@@ -98,15 +104,15 @@
             border-width: 1px; border-color: DeckColors.dark ? DeckColors.edge : #e1ebea;
             Label {
                 x: 12px; y: 5px; width: 88px; height: 24px;
-                text: NativeText.english ? "Preview" : "预览";
+                text: root.hovered >= 0 ? (NativeText.english ? "Hover preview" : "悬停预览") : (NativeText.english ? "Preview" : "预览");
                 ink: DeckColors.dark ? DeckColors.hint : #577377; font-size: 12px; label-align: left;
             }
-            if root.has-item : HistoryButton {
+            if root.has-item && root.preview-actions : HistoryButton {
                 x: 106px; y: 4px; width: 80px; height: 24px;
                 caption: NativeText.english ? (root.picture ? "Float" : "Edit F2") : (root.picture ? "贴到桌面" : "编辑 F2");
                 ink: DeckColors.teal;
             }
-            if root.has-item && root.picture : Image {
+            if root.has-item && root.preview-picture : Image {
                 x: 10px; y: 31px; width: 172px; height: 125px;
                 image-fit: contain; source: root.preview;
             }
@@ -117,7 +123,7 @@
             }
             for line[i] in root.lines: Label {
                 x: 12px; y: 30px + i * 21px; width: 168px; height: 21px;
-                text: root.picture || !root.has-item || i >= 6 ? "" : line;
+                text: root.preview-picture || !root.has-item || i >= 6 ? "" : line;
                 label-align: left; font-size: 13px;
             }
         }

@@ -393,6 +393,12 @@ pub(super) unsafe fn populate_menu(menu: HMENU, login: startup::Login) -> pin::R
         17,
         language::wide!("检查本机依赖…", "Check local dependencies…"),
     );
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        25,
+        language::wide!("录音保存位置…", "Recording save location…"),
+    );
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(
         menu,
@@ -527,6 +533,7 @@ unsafe fn show_menu(
         14 => notes::launch("portable", None),
         21 => notes::launch("visuals", None),
         17 => notes::launch("doctor", None),
+        25 => notes::launch("audio_directory", None),
         7 => deskpin::choose(h),
         15 | 16 | 24 => pin_rules::run(h, item != 16, item == 24),
         23 => auto_pin::toggle(h),

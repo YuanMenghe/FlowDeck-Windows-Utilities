@@ -25,7 +25,8 @@ class Groups(list):
 
 def _validate(groups, pages=None):
     if pages is None:
-        pages = getattr(groups, "pages", layout.DEFAULT_PAGES)
+        fallback = layout.DEFAULT_PAGES[:1] if isinstance(groups,list) and len(groups)==2 else layout.DEFAULT_PAGES
+        pages = getattr(groups, "pages", fallback)
     if not isinstance(pages, list):
         raise ValueError("下屏页设置格式错误。")
     pages = layout.validate_pages(pages)

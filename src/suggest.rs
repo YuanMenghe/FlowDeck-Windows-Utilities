@@ -2,15 +2,6 @@
 //! Pass a small action id back to the UI, never a path.
 use super::*;
 pub mod text;
-#[cfg(test)]
-#[allow(non_snake_case)]
-unsafe fn GetCursorPos(pt: &mut POINT) -> i32 {
-    if !panel_fixture::BROWSER.get().is_null() {
-        (pt.x, pt.y) = panel_fixture::POINTER.get();
-        return 1;
-    }
-    windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(pt)
-}
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::{
     core::{Interface, VARIANT},
@@ -32,7 +23,7 @@ thread_local! {
     static SERIAL:Cell<usize>=const{Cell::new(0)};
     static PICK:Cell<usize>=const{Cell::new(0)};
     static SITE:Cell<Option<(usize,u32)>>=const{Cell::new(None)};
-    static FOLLOW:Cell<Option<(std::time::Instant,i32,i32)>>=const{Cell::new(None)};
+    static PAGE_HINT:Cell<Option<usize>>=const{Cell::new(None)};
 }
 const NAMES: [&str; 7] = [
     "",
@@ -161,33 +152,20 @@ fn resolve(root: usize, child: usize, rules: &layout::FileRules) -> usize {
 pub fn reset() {
     SITE.set(None);
     text::clear();
-    stay();
+    PAGE_HINT.set(None);
     SERIAL.set(SERIAL.get().wrapping_add(1));
     PICK.set(0);
 }
-pub fn stay() {
-    FOLLOW.set(None);
-}
-fn follow(page: usize, x: i32, y: i32) {
-    if let Some((start, sx, sy)) = FOLLOW.take() {
-        if page > 0
-            && page <= layout::count()
-            && start.elapsed().as_millis() <= 450
-            && sx.abs_diff(x) <= 3
-            && sy.abs_diff(y) <= 3
-            && !search::active()
-        {
-            STATE.with_borrow_mut(|s| {
-                s.page = page - 1;
-                s.page_key = None;
-                s.hover = -1;
-            });
-        }
-    }
+fn recommend_page(encoded: usize) {
+    PAGE_HINT.set(
+        encoded
+            .checked_sub(1)
+            .filter(|&page| page < layout::count()),
+    );
 }
 mod domain;
 use domain::browser_page;
-pub fn start(owner: HWND, root: HWND, child: usize, origin: POINT) {
+pub fn start(owner: HWND, root: HWND, child: usize) {
     reset();
     let (rules, pid) = if child == 0 {
         STATE.with_borrow(|s| {
@@ -209,12 +187,6 @@ pub fn start(owner: HWND, root: HWND, child: usize, origin: POINT) {
     let (owner, root, id) = (owner as usize, root as usize, SERIAL.get());
     if child == 0 {
         SITE.set(Some((root, pid)));
-    }
-    if !rules.is_empty()
-        && (child == 0 || STATE.with_borrow(|s| s.page_key.as_deref() == Some("explorer.exe")))
-    {
-        // Capture the triggering point, not the cursor after the first frame.
-        FOLLOW.set(Some((std::time::Instant::now(), origin.x, origin.y)));
     }
     if std::thread::Builder::new()
         .spawn(move || {
@@ -249,11 +221,8 @@ pub unsafe fn accept(h: HWND, id: usize, value: usize) {
             && current == pid
             && IsWindowVisible(root as HWND) != 0
         {
-            let mut point = zeroed();
-            if GetCursorPos(&mut point) != 0 {
-                follow(value / NAMES.len(), point.x, point.y);
-                InvalidateRect(h, null(), 0);
-            }
+            recommend_page(value / NAMES.len());
+            InvalidateRect(h, null(), 0);
         }
         return;
     }
@@ -261,10 +230,7 @@ pub unsafe fn accept(h: HWND, id: usize, value: usize) {
         STATE.with_borrow(|s| s.shell_view != 0 && notes::view_id(s.target) == s.shell_view);
     if valid {
         PICK.set(value % NAMES.len());
-        let mut point = zeroed();
-        if GetCursorPos(&mut point) != 0 {
-            follow(value / NAMES.len(), point.x, point.y);
-        }
+        recommend_page(value / NAMES.len());
         InvalidateRect(h, null(), 0);
     }
 }
@@ -287,8 +253,24 @@ pub fn visible(page: usize) -> i32 {
     }
     -1
 }
-pub fn shortcut(page: usize) -> Option<&'static str> {
-    action().filter(|_| visible(page) < 0)
+#[derive(Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    Action(&'static str),
+    Page(usize),
+}
+pub fn shortcut(page: usize) -> Option<Shortcut> {
+    if search::active() {
+        return None;
+    }
+    action()
+        .filter(|_| visible(page) < 0)
+        .map(Shortcut::Action)
+        .or_else(|| {
+            PAGE_HINT
+                .get()
+                .filter(|&hint| hint != page)
+                .map(Shortcut::Page)
+        })
 }
 #[test]
 fn suggestion_placement() {
@@ -297,7 +279,7 @@ fn suggestion_placement() {
     assert_eq!(visible(0), 12);
     assert_eq!(shortcut(0), None);
     assert_eq!(visible(1), -1);
-    assert_eq!(shortcut(1), Some("PDF 工具"));
+    assert_eq!(shortcut(1), Some(Shortcut::Action("PDF 工具")));
     for dpi in [96, 120, 144, 192, 240] {
         let hit = |page, searching| {
             view::panel_hit(page, searching, view::px(172, dpi), view::px(240, dpi), dpi)
@@ -348,25 +330,10 @@ fn file_page_policy() {
     assert_eq!(recommendation(&[(4, None)]), 4);
     assert_eq!(recommendation(&[(4, None), (4, None)]), 4);
     assert_eq!(recommendation(&[(4, None), (4, None), (1, None)]), 0);
-    let begin = || FOLLOW.set(Some((std::time::Instant::now(), 10, 20)));
     STATE.with_borrow_mut(|s| s.page = 1);
-    begin();
-    stay();
-    follow(1, 10, 20);
+    recommend_page(1);
     assert_eq!(STATE.with_borrow(|s| s.page), 1);
-    begin();
-    follow(1, 50, 20);
-    assert_eq!(STATE.with_borrow(|s| s.page), 1);
-    FOLLOW.set(Some((
-        std::time::Instant::now() - std::time::Duration::from_secs(1),
-        10,
-        20,
-    )));
-    follow(1, 10, 20);
-    assert_eq!(STATE.with_borrow(|s| s.page), 1);
-    begin();
-    follow(1, 10, 20);
-    assert_eq!(STATE.with_borrow(|s| s.page), 0);
+    assert_eq!(shortcut(1), Some(Shortcut::Page(0)));
     reset();
 }
 #[test]
@@ -403,9 +370,7 @@ fn real_selection() {
                 s.page = 1;
                 s.page_key = key;
             });
-            let mut point = zeroed();
-            assert_ne!(GetCursorPos(&mut point), 0);
-            start(owner, root, parts[1], point);
+            start(owner, root, parts[1]);
             let mut msg = zeroed();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while PeekMessageW(&mut msg, owner, READY, READY, PM_REMOVE) == 0 {
@@ -418,10 +383,7 @@ fn real_selection() {
             assert_eq!(msg.lParam as usize, parts[2] + parts[3] * NAMES.len());
             accept(owner, msg.wParam, msg.lParam as usize);
             assert_eq!(PICK.get(), parts[2]);
-            assert_eq!(
-                STATE.with_borrow(|s| s.page),
-                if parts[3] == 1 { 0 } else { 1 }
-            );
+            assert_eq!(STATE.with_borrow(|s| s.page), 1);
             reset();
             accept(owner, msg.wParam, 1);
             assert_eq!(action(), None);

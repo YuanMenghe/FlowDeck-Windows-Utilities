@@ -815,6 +815,10 @@ impl Store {
                     .read_full(e.id)
                     .is_ok_and(|(old, extra)| old == content && extra == formats)
         }) {
+            if entries[i].pinned {
+                // Copying a fixed item again must respect its manual position.
+                return Ok(());
+            }
             let e = entries.remove(i);
             return self.promote(entries, e, self.next);
         }
@@ -885,6 +889,32 @@ impl Store {
         }
         self.promote(entries, e, self.next)
     }
+    pub fn move_pin(&mut self, id: u64, movement: PinMove) -> io::Result<bool> {
+        let count = self.entries.partition_point(|entry| entry.pinned);
+        let pins = &self.entries[..count];
+        let from = pins
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or_else(invalid)?;
+        let to = match movement {
+            PinMove::Top => 0,
+            PinMove::Bottom => count - 1,
+            PinMove::Up => from.saturating_sub(1),
+            PinMove::Down => (from + 1).min(count - 1),
+            PinMove::To(anchor) => pins
+                .iter()
+                .position(|entry| entry.id == anchor)
+                .ok_or_else(invalid)?,
+        };
+        if from == to {
+            return Ok(false);
+        }
+        let mut entries = self.entries.clone();
+        let entry = entries.remove(from);
+        entries.insert(to, entry);
+        self.commit(entries, self.next)?;
+        Ok(true)
+    }
     pub fn remove(&mut self, id: u64) -> io::Result<()> {
         let mut entries = self.entries.clone();
         entries.retain(|e| e.id != id);
@@ -916,6 +946,14 @@ impl Store {
         }
         error.map_or(Ok(()), Err)
     }
+}
+
+pub enum PinMove {
+    Top,
+    Bottom,
+    Up,
+    Down,
+    To(u64),
 }
 
 // Only private pipes carry plaintext. The helper authenticates the complete
@@ -1226,10 +1264,35 @@ fn store_restart_dedup_and_search() -> io::Result<()> {
             .id;
         s.toggle(new)?;
     }
+    let ordered = |store: &Store| store.entries.iter().map(|e| e.id).collect::<Vec<_>>();
+    let before = ordered(&s);
+    let first = before[0];
+    let second = before[1];
+    let third = before[2];
+    assert!(s.move_pin(first, PinMove::Bottom)?);
+    assert_eq!(
+        ordered(&s),
+        [second, third, before[3], id, first, compressed_id]
+    );
+    assert!(s.move_pin(first, PinMove::Top)?);
+    assert_eq!(ordered(&s), before);
+    assert!(s.move_pin(first, PinMove::Down)?);
+    assert!(s.move_pin(third, PinMove::Up)?);
+    assert!(s.move_pin(second, PinMove::To(third))?);
+    assert_eq!(
+        ordered(&s),
+        [third, second, first, before[3], id, compressed_id]
+    );
+    assert!(!s.move_pin(third, PinMove::Top)?);
+    assert!(s.move_pin(id, PinMove::To(compressed_id)).is_err());
+    let expected = ordered(&s)[..5].to_vec();
+    s.insert(s.read(id)?)?;
+    assert_eq!(ordered(&s)[..5], expected);
     s.clear()?;
     drop(s);
     let mut s = Store::open(dir.clone())?;
     assert_eq!(s.entries.len(), 5);
+    assert_eq!(ordered(&s), expected);
     assert!(s.entries.iter().all(|e| e.pinned && s.read(e.id).is_ok()));
     assert!(!item(&dir, compressed_id).exists());
     for e in s.entries.clone() {

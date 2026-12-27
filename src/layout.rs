@@ -31,6 +31,38 @@ fn default_pages() -> Pages {
         ("files".into(), "文件管理".into()),
     ]
 }
+fn starter() -> (Pages, Vec<Tile>, Bindings) {
+    let mut tiles = defaults();
+    let office_count = LABELS[0].iter().filter(|name| !name.is_empty()).count();
+    for tile in &mut tiles {
+        if tile.slot >= 28 {
+            tile.slot -= 16 - office_count;
+        }
+    }
+    (vec![default_pages().remove(0)], tiles, Bindings::new())
+}
+
+#[test]
+fn starter_puts_all_file_actions_on_one_page() {
+    let (pages, tiles, bindings) = starter();
+    assert_eq!(pages, [("office".into(), "文件与办公".into())]);
+    assert!(bindings.is_empty());
+    let lower: Vec<_> = tiles
+        .iter()
+        .filter(|tile| tile.slot >= 12)
+        .map(|tile| (tile.slot, tile.action))
+        .collect();
+    assert_eq!(
+        lower,
+        [
+            (12, "PDF 工具"),
+            (13, "文档转换"),
+            (14, "批量重命名"),
+            (15, "显隐扩展名"),
+            (16, "文件夹预览")
+        ]
+    );
+}
 thread_local! {static PAGES:RefCell<Pages>=RefCell::new(default_pages());}
 pub fn count() -> usize {
     PAGES.with_borrow(Vec::len)
@@ -38,13 +70,10 @@ pub fn count() -> usize {
 pub fn page(n: usize) -> (String, String) {
     PAGES.with_borrow(|v| v[n].clone())
 }
-pub fn resolve(scene: usize, saved: Option<&str>) -> usize {
+pub fn resolve(saved: Option<&str>) -> usize {
     PAGES.with_borrow(|v| {
         let index = |key: &str| v.iter().position(|(id, _)| id == key);
-        saved
-            .and_then(index)
-            .or_else(|| index(if scene == 1 { "files" } else { "office" }))
-            .unwrap_or(0)
+        saved.and_then(index).unwrap_or(0)
     })
 }
 type Bindings = std::collections::BTreeMap<String, String>;
@@ -53,6 +82,25 @@ pub type FileRules = std::collections::BTreeMap<String, usize>;
 pub fn fixture_extensions() {
     let (_,_,rules)=decode("@app\texplorer.exe|*.pdf\toffice\n@app\texplorer.exe|*.png\toffice\n@app\texplorer.exe|*.xyz\toffice\n").unwrap();
     BINDINGS.replace(rules);
+}
+
+#[cfg(test)]
+pub fn fixture_default_layout() {
+    let path = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("FlowDeck/layout.tsv");
+    if !path.exists() {
+        let data = defaults()
+            .iter()
+            .map(|tile| {
+                format!(
+                    "{}\t{}\t{}\t{}\n",
+                    tile.slot, tile.action, tile.title, tile.icon
+                )
+            })
+            .collect::<String>();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
+    }
 }
 pub fn file_rules() -> FileRules {
     page_rules("explorer.exe|*.")
@@ -306,7 +354,7 @@ pub fn refresh() -> bool {
         .filter(|p| p.metadata().is_ok_and(|m| m.len() < 16384))
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| decode(&s))
-        .unwrap_or_else(|| (default_pages(), defaults(), Bindings::new()));
+        .unwrap_or_else(starter);
     let bindings_changed = BINDINGS.with_borrow_mut(|v| std::mem::replace(v, bindings) != *v);
     let changed = PAGES.with_borrow_mut(|v| std::mem::replace(v, pages) != *v);
     LIST.with_borrow_mut(|old| {
@@ -385,7 +433,7 @@ fn title_rule_hidden_window() {
     .unwrap();
     BINDINGS.replace(rules);
     unsafe {
-        assert_eq!(file_rules().get("pdf"), Some(&resolve(0, Some("office"))));
+        assert_eq!(file_rules().get("pdf"), Some(&resolve(Some("office"))));
         let h = CreateWindowExW(
             0,
             windows_sys::w!("STATIC"),
@@ -576,7 +624,7 @@ fn pages_across_processes() {
         assert!(refresh());
         let a = &*hidden_key(&base, "mock-office.exe");
         let b = &*hidden_key(&base, "mock-files.exe");
-        let restore = |name: &str, scene| resolve(scene, page_memory::recall(name).as_deref());
+        let restore = |name: &str| resolve(page_memory::recall(name).as_deref());
         match stage.as_str() {
             "first" => {
                 assert_eq!(count(), 5);
@@ -588,16 +636,16 @@ fn pages_across_processes() {
                 assert_eq!(STATE.with_borrow(|s| s.page), 1);
             }
             "second" => {
-                assert_eq!(restore(a, 0), 0);
-                assert_eq!(restore(b, 1), 2);
+                assert_eq!(restore(a), 0);
+                assert_eq!(restore(b), 2);
                 assert_eq!(page(0).1, "归档");
                 assert_eq!(search::item(0, 12), Some("思源笔记"));
                 assert_eq!(entries().len(), 1);
-                assert_eq!(restore("unknown.exe", 0), 1);
+                assert_eq!(restore("unknown.exe"), 0);
             }
             "last" => {
-                assert_eq!(restore(a, 0), 1);
-                assert_eq!(restore(b, 1), 0);
+                assert_eq!(restore(a), 0);
+                assert_eq!(restore(b), 0);
             }
             _ => panic!("unknown stage"),
         }
@@ -717,9 +765,9 @@ fn dynamic_pages() {
     .unwrap();
     assert_eq!(items[0].slot, 44);
     let previous = PAGES.replace(v);
-    assert_eq!(resolve(1, None), 0);
-    assert_eq!(resolve(0, Some("removed")), 2);
-    assert_eq!(resolve(1, Some("new")), 1);
+    assert_eq!(resolve(None), 0);
+    assert_eq!(resolve(Some("removed")), 0);
+    assert_eq!(resolve(Some("new")), 1);
     PAGES.set(previous);
     assert!(decode("@page\ta\t1\n@page\ta\t2").is_none());
     assert!(decode("@page\ta\t1\n28\t设置\t设置\t设置").is_none());
@@ -762,8 +810,8 @@ fn named_sparse_slots() {
 fn explicit_pages() {
     let (_, _, rules) = decode("@app\tFeishu.EXE\tfiles\n@app\tchrome.exe\toffice").unwrap();
     let previous = BINDINGS.replace(rules);
-    assert_eq!(resolve(0, preferred_page("feishu.exe").as_deref()), 1);
-    assert_eq!(resolve(0, preferred_page("chrome.exe").as_deref()), 0);
+    assert_eq!(resolve(preferred_page("feishu.exe").as_deref()), 1);
+    assert_eq!(resolve(preferred_page("chrome.exe").as_deref()), 0);
     BINDINGS.set(previous);
     for bad in [
         "@app\tx.exe\tmissing",

@@ -114,7 +114,8 @@ def locate(slot):
 
 def decode_layout(raw):
     if raw is None:
-        return Pages(DEFAULT_PAGES), [[(name,name,name) for name in row] for row in DEFAULT]
+        return Pages(DEFAULT_PAGES[:1]), [[(name,name,name) for name in row]
+                                         for row in (DEFAULT[0], DEFAULT[1] + DEFAULT[2])]
     if len(raw) >= 16384:
         raise ValueError("布局文件过大。")
     lines = raw.decode("utf-8").replace("\r\n","\n").removesuffix("\n").split("\n") if raw else []
@@ -177,7 +178,8 @@ def encode_layout(pages, groups):
 
 
 def serialize(groups):
-    return encode_layout(getattr(groups,"pages",DEFAULT_PAGES), groups)
+    fallback = DEFAULT_PAGES[:1] if len(groups)==2 else DEFAULT_PAGES
+    return encode_layout(getattr(groups,"pages",fallback), groups)
 
 
 def occupied(row):

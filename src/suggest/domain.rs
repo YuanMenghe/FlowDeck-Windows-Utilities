@@ -127,28 +127,13 @@ fn isolated_browser() {
     let result = browser_page(root, pid, &rules);
     println!("ms={}", start.elapsed().as_millis());
     if let Some(value) = result {
-        let begin = || FOLLOW.set(Some((start, 10, 20)));
         STATE.with_borrow_mut(|s| {
             s.page = 0;
             s.page_key = Some("chrome.exe".into());
         });
-        begin();
-        stay();
-        follow(value / NAMES.len(), 10, 20);
+        recommend_page(value / NAMES.len());
+        assert_eq!(shortcut(0), Some(Shortcut::Page(1)));
         assert_eq!(STATE.with_borrow(|s| s.page), 0);
-        begin();
-        follow(value / NAMES.len(), 30, 20);
-        assert_eq!(STATE.with_borrow(|s| s.page), 0);
-        begin();
-        follow(value / NAMES.len(), 10, 20);
-        assert_eq!(
-            STATE.with_borrow(|s| (s.page, s.page_key.clone())),
-            if start.elapsed().as_millis() <= 450 {
-                (1, None)
-            } else {
-                (0, Some("chrome.exe".into()))
-            }
-        );
     }
     assert_eq!(
         result,

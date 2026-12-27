@@ -1108,6 +1108,8 @@ assert not pins and saved==tuple(custom) and before[0][0]!=groups[0][0]
             self.assertFalse(dest.exists())
 
     def setUp(self):
+        from test_pages_ui import existing_two_page_layout
+        existing_two_page_layout(self)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.base = Path(d.name)

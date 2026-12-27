@@ -66,15 +66,19 @@ runpy.run_path(str(Path(d.__file__).with_name('notes_ui.py')),run_name='__main__
     @patch("desktop_ui.Path.is_file",return_value=True)
     @patch("desktop_ui.subprocess.run")
     def test_banner(self,run,_):
-        for code,label in [(11,"显示"),(10,"隐藏")]:
-            run.return_value=Mock(returncode=code)
-            self.assertIn(label,d.execute("feishu",False))
-            self.assertEqual(run.call_args.args[0][-1],"--read")
-            self.assertIn("核验",d.execute("feishu",True))
-            self.assertEqual(run.call_args.args[0][-1],"--toggle")
-        for code in [1,2,3,4,5,6,7,8,9]:
-            run.return_value=Mock(returncode=code)
-            self.assertRaises(d.Error,d.banner,True)
+        with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,LOCALAPPDATA=root):
+            recent=d.preference("feishu").with_suffix(".recent")
+            for code,label,value in [(11,"显示",b"show"),(10,"隐藏",b"hide")]:
+                run.return_value=Mock(returncode=code)
+                self.assertIn(label,d.execute("feishu",False))
+                self.assertEqual(run.call_args.args[0][-1],"--read")
+                self.assertEqual(recent.read_bytes(),value)
+                self.assertIn("核验",d.execute("feishu",True))
+                self.assertEqual(run.call_args.args[0][-1],"--toggle")
+            for code in [1,2,3,4,5,6,7,8,9]:
+                run.return_value=Mock(returncode=code)
+                self.assertRaises(d.Error,d.banner,True)
+                self.assertFalse(recent.exists())
     def test_no_automatic_change(self):
         import notes_ui
         with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,LOCALAPPDATA=root),patch.object(d,"execute") as task:

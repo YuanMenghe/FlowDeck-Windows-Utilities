@@ -638,11 +638,13 @@ fn panel_flow() {
                 std::thread::sleep(std::time::Duration::from_millis(460));
             }
             DispatchMessageW(&msg);
-            assert_eq!(
-                STATE.with_borrow(|s| s.page),
-                if mode == "auto" { 1 } else { 0 }
-            );
+            assert_eq!(STATE.with_borrow(|s| s.page), 0);
             assert_eq!(IsWindowVisible(h) != 0, mode != "dismiss");
+            if mode != "dismiss" {
+                assert_eq!(suggest::shortcut(0), Some(suggest::Shortcut::Page(1)));
+                click(h, 54);
+                assert_eq!(STATE.with_borrow(|s| s.page), 1);
+            }
             BROWSER.set(null_mut());
             ShowWindow(h, SW_HIDE);
             DestroyWindow(h);
@@ -752,12 +754,41 @@ fn panel_flow() {
             assert!(!hotkeys::active(7) && !hotkeys::active(8));
             return;
         }
+        layout::fixture_default_layout();
         middle(h, 20, 30);
         assert_ne!(IsWindowVisible(h), 0);
         UpdateWindow(h);
         let mut rect = zeroed();
         assert_ne!(GetWindowRect(h, &mut rect), 0);
         assert!(rect.left <= 20 && rect.top <= 30 && rect.right > 20 && rect.bottom > 30);
+        let mut outside = zeroed();
+        dismiss_on_outside_press(
+            h,
+            POINT {
+                x: rect.left + 5,
+                y: rect.top + 5,
+            },
+        );
+        assert_eq!(
+            PeekMessageW(&mut outside, h, OUTSIDE_CLICK, OUTSIDE_CLICK, PM_REMOVE),
+            0
+        );
+        dismiss_on_outside_press(
+            h,
+            POINT {
+                x: rect.right + 5,
+                y: rect.top + 5,
+            },
+        );
+        assert_ne!(
+            PeekMessageW(&mut outside, h, OUTSIDE_CLICK, OUTSIDE_CLICK, PM_REMOVE),
+            0
+        );
+        DispatchMessageW(&outside);
+        assert_eq!(IsWindowVisible(h), 0);
+        middle(h, 20, 30);
+        DispatchMessageW(&outside);
+        assert_ne!(IsWindowVisible(h), 0);
         let page = || STATE.with_borrow(|s| s.page);
         let initial = page();
         assert!(layout::count() >= 2);
@@ -871,6 +902,8 @@ fn panel_flow() {
             // Stop at the clipboard boundary even when a regression selects
             // an unexpected row. No system clipboard writes in this fixture.
             PASTE_PROBE.set(Some(Vec::new()));
+            history::fixture_pin_drag_and_hover(h);
+            assert!(PASTE_PROBE.with_borrow(|p| p.as_ref().unwrap().is_empty()));
             click_at(80, 352);
             assert_eq!(history::fixture_counts().1, 6);
             click_at(163, 404);

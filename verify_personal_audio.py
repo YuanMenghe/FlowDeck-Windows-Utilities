@@ -45,7 +45,8 @@ def run(folder,stop):
         return []
     return original(folder,stop,scan=empty,devices=fake,maximum=12)
 a.quick=run
-raise SystemExit(a.tray_record())
+a.save_recording=lambda *_: False
+raise SystemExit(a.tray_record(root=root/'FlowDeck/Recordings'))
 """
 
 

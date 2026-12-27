@@ -1,5 +1,5 @@
 """Opt-in one-click actions. Preferences stay on the current computer."""
-import os,subprocess,tkinter as tk
+import os,subprocess,tempfile,tkinter as tk
 from tkinter import ttk
 from pathlib import Path
 from siyuan import Error
@@ -31,11 +31,25 @@ def quick(action):
 
 def banner(change):
     helper=Path(__file__).resolve().parents[1]/"FeishuBanner.exe"
+    recent=preference("feishu").with_suffix(".recent")
+    try:recent.unlink(missing_ok=True)
+    except OSError:pass
     if not helper.is_file():raise Error("缺少飞书助手，请完整解压便携包。")
     try:
         code=subprocess.run([str(helper),"--toggle" if change else "--read"],timeout=30).returncode
     except subprocess.TimeoutExpired:raise Error("飞书响应超时，请查看通知设置确认结果。") from None
     if code in (10,11):
+        temporary=None
+        try:
+            recent.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=recent.parent,delete=False) as file:
+                temporary=Path(file.name)
+                file.write(b"show" if code==11 else b"hide")
+            temporary.replace(recent)
+        except OSError:
+            if temporary is not None:
+                try:temporary.unlink(missing_ok=True)
+                except OSError:pass
         return ("已切换并核验" if change else "当前设置")+"  ·  "+("显示" if code==11 else "隐藏")+"消息详情"
     raise Error({2:"请先启动飞书桌面端。",3:"没有找到横幅消息通知，请确认飞书语言和版本。",
                  4:"选项不可用，请检查横幅消息通知总开关。",5:"无法判定当前选项，未操作。",

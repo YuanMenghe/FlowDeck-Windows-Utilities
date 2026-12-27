@@ -174,18 +174,21 @@ pub(super) unsafe fn handle(h: HWND, msg: u32, w: usize, l: isize) -> bool {
             tests::EXIT.set(status.code());
             return true;
         }
-        if let (Some(code @ (0 | 2)), Some(session)) = (status.code(), session) {
-            if crate::notes::helper_is_idle() && !capture::overlay_visible() && !motion::active() {
-                crate::notes::launch(&format!("recorded_audio={code},{session}"), None);
-                return true;
-            }
-        }
         resident::paste_notice(
             h,
-            match status.code() {
-                Some(0) => "录音已保存到 %LOCALAPPDATA%\\FlowDeck\\Recordings",
-                Some(2) => "部分音轨不可用，请查看录音目录中的说明。",
-                _ => "录音中断，请检查设备、权限和保存目录。",
+            match (status.code(), session.is_some()) {
+                (Some(0), true) => language::text("已保存", "Recording saved"),
+                (Some(2), true) => language::text(
+                    "已保存，请查看音轨说明",
+                    "Recording saved. See track notes.",
+                ),
+                (Some(3), true) => {
+                    language::text("已保存为分轨 WAV", "Recording saved as separate WAV files")
+                }
+                _ => language::text(
+                    "录音未完成，请检查音源和保存目录。",
+                    "Recording incomplete. Check audio sources and the save folder.",
+                ),
             },
         );
     }
@@ -315,8 +318,8 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(10));
                 }
             }
-            // The simulated microphone delivers no samples, so saving must warn.
-            assert_eq!(EXIT.get(), Some(2));
+            // The silent fixture deliberately exercises the separate-WAV fallback.
+            assert_eq!(EXIT.get(), Some(3));
             let saved = SESSION
                 .take()
                 .expect("worker returned the recording session");

@@ -2,7 +2,7 @@
 
 ## 从源码构建 Connect
 
-在源码根目录使用 PowerShell 7、Python 3.13 x64（含 Tk）、Rust stable MSVC、rustfmt、Visual Studio C++ 构建工具和 .NET Framework 4.x。先按 README 的「构建与复现」安装 requirements-ci.txt，再运行 `./ci.ps1`。已有 Cargo 依赖缓存时可用 `./ci.ps1 -Offline`。成品放在 target/packages。构建和测试不会发布版本。
+在源码根目录使用 PowerShell 7、Python 3.13 x64（含 Tk）、Rust stable MSVC、rustfmt、Visual Studio C++ 构建工具和 .NET Framework 4.x。先按[构建与复现](USER_GUIDE.zh-CN.md#构建与复现)安装 requirements-ci.txt，再运行 `./ci.ps1`。已有 Cargo 依赖缓存时可用 `./ci.ps1 -Offline`。成品放在 target/packages。构建和测试不会发布版本。
 
 录屏测试需要 PATH 中有支持 libx264 和 AAC 的 [FFmpeg](https://ffmpeg.org/download.html)。GitHub Actions 在运行器临时目录安装并核对固定版本，Connect 构建产物仍由使用者另备 FFmpeg。
 

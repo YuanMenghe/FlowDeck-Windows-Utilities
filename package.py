@@ -7,7 +7,7 @@ runtime="""notes_ui document_handoff ui_theme siyuan sharehtml convert_ui conver
 layout_ui layout_drop slot_grid translate_ui harness doc_translate office_parts tree_ui rename_ui private_history visual_transfer video_record text_flow
 note_import note_export result_note portable_ui selection file_formats text_translate webclip_ui local_translate capture_doc
 desktop_ui doctor_ui versions note_search office_pdf office_current vdd translation_draft scan_table table_ui cell_review table_review scan_reader word_reader word_visibility word_layout codex_translate""".split()
-docs="README.md THIRD_PARTY_NOTICES.md 思源接口.md".split()
+docs="README.md README.en.md USER_GUIDE.zh-CN.md THIRD_PARTY_NOTICES.md 思源接口.md".split()
 source="""BUILD.md verify_distribution.py .github/workflows/windows.yml ci.ps1 Cargo.toml Cargo.lock build.rs verify.ps1 verify_current.py verify_siyuan.py verify_result_share.py verify_explorer.py verify_word_basic.py verify_mobi.py package.py portable_basic.py portable_offline.py portable_rightclick.py profile_portable.py ROADMAP.md
 .gitignore requirements-ci.txt audit_notices.py rust_notices.py verify_portable_siyuan.py verify_default_shortcuts.py verify_banner.py verify_history_capacity.py BannerFixture.cs
 translation/NOTICE.md verify_web_selection.py verify_web_controls.py verify_capture_doc.py verify_capture_review.py verify_capture_collection.py verify_pin_collection.py verify_selection_editor.py verify_richedit.ps1 verify_word_selection.py verify_excel_selection.py verify_excel_recalc.py verify_slide_selection.py verify_glossary.py verify_slide_fit.py

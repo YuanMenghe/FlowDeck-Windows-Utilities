@@ -111,6 +111,7 @@ use paint::{H, W};
 use windows_sys::Win32::UI::HiDpi::*;
 const TOGGLE: u32 = WM_APP + 1;
 const TRAY: u32 = WM_APP + 2;
+const OUTSIDE_CLICK: u32 = WM_APP + 3;
 const NIN_KEYSELECT: u32 = NIN_SELECT + 1;
 const RESTORE_IMAGE: u32 = WM_APP + 29;
 thread_local! {
@@ -118,6 +119,7 @@ thread_local! {
  static CAPTURE_TIMER:Cell<usize>=const{Cell::new(0)};
  static DOWN:Cell<bool>=const{Cell::new(false)};
  static MIDDLE_PAUSED:Cell<bool>=const{Cell::new(false)};
+ static PANEL_OPENING:Cell<usize>=const{Cell::new(0)};
  static WHEEL_REMAINDER:Cell<i32>=const{Cell::new(0)};
  static HISTORY_DOUBLE:Cell<bool>=const{Cell::new(false)};
  static STATE:RefCell<State>=RefCell::new(State{hover:-1,..Default::default()});
@@ -197,12 +199,28 @@ unsafe fn toggle_middle(s: &mut State) {
     }
 }
 
+unsafe fn dismiss_on_outside_press(h: HWND, point: POINT) {
+    if h.is_null() || history::active() || native::modal() || IsWindowVisible(h) == 0 {
+        return;
+    }
+    let mut bounds = zeroed();
+    if GetWindowRect(h, &mut bounds) != 0
+        && !((bounds.left..bounds.right).contains(&point.x)
+            && (bounds.top..bounds.bottom).contains(&point.y))
+    {
+        PostMessageW(h, OUTSIDE_CLICK, PANEL_OPENING.get(), 0);
+    }
+}
+
 unsafe extern "system" fn mouse(n: i32, w: usize, l: isize) -> isize {
     if n >= 0 {
-        if matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN) && l != 0 {
+        if matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONDOWN) && l != 0 {
             let point = (*(l as *const MSLLHOOKSTRUCT)).pt;
-            motion::mouse_down(point);
-            resident::remember(resident::tray_surface(point));
+            if w as u32 != WM_XBUTTONDOWN {
+                motion::mouse_down(point);
+                resident::remember(resident::tray_surface(point));
+            }
+            dismiss_on_outside_press(WIN.get(), point);
         }
         if w as u32 == WM_MBUTTONDOWN
             && !MIDDLE_PAUSED.get()
@@ -363,14 +381,16 @@ unsafe fn toggle_at(h: HWND, t: HWND, p: POINT) {
     STATE.with_borrow_mut(|s| {
         s.target = t;
         s.shell_view = shell_view;
-        s.page = layout::resolve(scene, saved.as_deref());
+        s.page = layout::resolve(saved.as_deref());
         s.page_key = key;
         s.target_pid = pid;
         s.hover = -1;
     });
     let selected = resident::panel_origin(t, pid, scene != 1);
+    notes::refresh_feishu(h);
+    PANEL_OPENING.set(PANEL_OPENING.get().wrapping_add(1));
     popup::show(h, p, false);
-    suggest::start(h, t, shell_view, p);
+    suggest::start(h, t, shell_view);
     suggest::text::offer(selected);
     InvalidateRect(h, null(), 0);
 }
@@ -391,7 +411,16 @@ unsafe fn click(h: HWND, i: i32) {
     match i {
         0..=27 | 54 => {
             let Some(chosen) = (if i == 54 {
-                STATE.with_borrow(|s| suggest::shortcut(s.page))
+                let page = STATE.with_borrow(|s| s.page);
+                match suggest::shortcut(page) {
+                    Some(suggest::Shortcut::Action(name)) => Some(name),
+                    Some(suggest::Shortcut::Page(page)) => {
+                        select_page(page);
+                        InvalidateRect(h, null(), 0);
+                        return;
+                    }
+                    None => None,
+                }
             } else {
                 STATE.with_borrow(|s| search::item(s.page, i as usize))
             }) else {
@@ -486,7 +515,6 @@ fn turn(delta: usize) {
     select_page(STATE.with_borrow(|s| (s.page + delta) % layout::count()));
 }
 fn select_page(page: usize) {
-    suggest::stay();
     let key = STATE.with_borrow_mut(|s| {
         s.page = page;
         s.hover = -1;
@@ -501,6 +529,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
     match msg {
         WM_SETTINGCHANGE | WM_THEMECHANGED => theme::refresh(h),
         WM_CTLCOLOREDIT if theme::dark() => return theme::edit(w as HDC),
+        WM_CTLCOLORSTATIC if theme::dark() && l != 0 && l as HWND == history::hover::edit() => {
+            return theme::edit(w as HDC);
+        }
         _ => {}
     }
     if resident::recreated(msg) {
@@ -561,6 +592,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             }
         }
         WM_TIMER if history::timer(h, w) => {}
+        WM_TIMER if notes::feishu_timer(h, w) => {}
         // Windows sends DOWN, UP, DBLCLK, UP. The final release must not
         // trigger a second button action on the newly selected history row.
         WM_LBUTTONDOWN if history::active() => {
@@ -575,7 +607,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         WM_COMMAND if l != 0 && l as HWND == search::edit() && (w >> 16) as u32 == EN_CHANGE => {
             search::refresh(h);
         }
-        WM_DPICHANGED if l != 0 => popup::reflow(h, *(l as *const RECT), w as u16 as u32),
+        WM_DPICHANGED if l != 0 => {
+            popup::reflow(h, *(l as *const RECT), w as u16 as u32);
+            history::hover::layout(h);
+        }
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE if IsWindowVisible(h) != 0 => {
             let mut rect = zeroed();
             if GetWindowRect(h, &mut rect) != 0 {
@@ -599,9 +634,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN if !history::active() => {
             HISTORY_DOUBLE.set(false);
-            suggest::stay();
         }
-        WM_RBUTTONUP if !history::active() => {
+        WM_RBUTTONUP if history::active() => history::right_click(h, l),
+        WM_CAPTURECHANGED | WM_CANCELMODE if history::active() => history::cancel_drag(h),
+        WM_RBUTTONUP => {
             let page = STATE.with_borrow(|s| s.page);
             let i = view::panel_hit(
                 page,
@@ -629,6 +665,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             if history::active() {
                 if msg == WM_LBUTTONUP {
                     history::pointer(h, l, false);
+                } else {
+                    history::pointer_move(h, l);
                 }
                 return 0;
             }
@@ -726,12 +764,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             Some(TrayGesture::Menu) => resident::menu(h),
             _ => {}
         },
+        OUTSIDE_CLICK if w == PANEL_OPENING.get() && !native::modal() && !history::active() => {
+            ShowWindow(h, SW_HIDE);
+        }
         WM_ACTIVATE if w as u16 == 0 => {
             if !history::shortcut_pending() {
                 ShowWindow(h, SW_HIDE);
             }
         }
         WM_SHOWWINDOW if w == 0 => {
+            notes::clear_feishu(h);
             resident::forget_panel();
             WHEEL_REMAINDER.set(0);
             suggest::reset();
