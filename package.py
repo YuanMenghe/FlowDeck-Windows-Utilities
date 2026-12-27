@@ -26,6 +26,9 @@ source.extend(["compact-instructions.txt","compact-dependencies.json"])
 source.append("verify_pin_restore.py")
 source.extend(["verify_monitor_transitions.py", "verify_preview_response.py", "verify_recording_receipt.py"])
 source.extend(["audio/Cargo.toml","audio/Cargo.lock","audio/src/main.rs","verify_offline_boundary.py"])
+source.extend("editor/" + name for name in (
+    "build.ps1", "Editor.cs", "page.html", "editor.js", "presets.js", "package.json", "package-lock.json"
+))
 
 def audit_archive(path):
     roots=(Path.home(), app)

@@ -7,7 +7,7 @@ FlowDeck is a lightweight Windows tray app for actions, clipboard history, scree
 |Shortcut|What it does|
 |---|---|
 |Middle-click|Open the action panel for batch rename, PDF tools, folder previews, always-on-top windows, and more.|
-|Click the tray icon|Browse the latest 200 unpinned clips. Search, pin, drag to reorder pins, or hover to preview text and images.|
+|Click the tray icon|Browse the latest 200 unpinned clips. Search, pin, hover to preview, or edit a copy.|
 |Press F1|Capture, annotate, pin images, run OCR, take scrolling screenshots, or record the screen.|
 |Choose Record Audio|Start multitrack recording and save automatically when you stop.|
 

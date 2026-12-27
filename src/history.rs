@@ -12,6 +12,8 @@ pub mod draft;
 pub mod experiment;
 #[path = "history_hover.rs"]
 pub(super) mod hover;
+#[path = "rich_editor.rs"]
+pub(crate) mod rich_editor;
 #[cfg(test)]
 #[path = "rich_paste_fixture.rs"]
 mod rich_paste_fixture;
@@ -1331,6 +1333,9 @@ pub unsafe fn record_own(h: HWND, c: Content) {
     }
 }
 pub unsafe fn timer(h: HWND, n: usize) -> bool {
+    if rich_editor::timer(h, n) {
+        return true;
+    }
     if hover::timer(h, n) {
         return true;
     }

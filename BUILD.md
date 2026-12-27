@@ -6,6 +6,18 @@
 
 录屏测试需要 PATH 中有支持 libx264 和 AAC 的 [FFmpeg](https://ffmpeg.org/download.html)。GitHub Actions 在运行器临时目录安装并核对固定版本，Connect 构建产物仍由使用者另备 FFmpeg。
 
+## 可选富文本编辑器
+
+在 Windows x64 上准备 Node.js 18 或更新版本、PowerShell 7 和系统 WebView2 Runtime。在源码根目录运行下方命令。脚本会下载并核验 WebView2 SDK，按锁文件安装 JavaScript 依赖，然后生成编辑器。
+
+~~~powershell
+./editor/build.ps1
+~~~
+
+把生成的整个 editor 目录复制到 FlowDeck.exe 同一级。打开剪贴历史，选中文字后按 F2 编辑排版好的副本，按 Shift+F2 打开纯文本编辑器。富文本组件按需启动。缺少组件或启动失败时，F2 会使用纯文本编辑器。
+
+常规构建提供纯文本编辑入口。上述脚本单独构建富文本组件，源码归档也包含脚本及锁文件。
+
 ## 从 Connect 和独立组件组装 Compact
 
 先运行上面的 Connect 构建。准备可信的 Windows x64 组件目录或仅含组件的 ZIP，根层包括 runtime、ocr 和 tools。这些第三方文件需另备，源码包只附 compact-dependencies.json 清单。清单按文件记录长度和 SHA256。目录模式只读取清单中的文件，ZIP 模式还拒绝额外成员。不要把个人数据放入构建目录。此流程不依赖上一版 FlowDeck，不安装本地翻译模型。

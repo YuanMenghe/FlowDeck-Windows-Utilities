@@ -32,6 +32,23 @@ pub unsafe fn resize(d: u32, font: HFONT) {
 }
 
 pub unsafe fn begin(h: HWND) {
+    if active() || rich_editor::active() {
+        return;
+    }
+    super::hover::clear(h);
+    if GetKeyState(VK_SHIFT as i32) < 0 {
+        begin_plain(h);
+        return;
+    }
+    if let Ok((Content::Text(text), formats)) = DATA.with_borrow(|d| d.paste_selection(false)) {
+        if rich_editor::begin(h, text, formats) {
+            return;
+        }
+    }
+    begin_plain(h);
+}
+
+pub(super) unsafe fn begin_plain(h: HWND) {
     if active() {
         return;
     }

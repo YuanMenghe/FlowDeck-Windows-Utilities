@@ -542,7 +542,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
     if audio_tray::handle(h, msg, w, l) {
         return 0;
     }
-    if native::modal() && matches!(msg, WM_HOTKEY | TOGGLE | TRAY | WM_ACTIVATE) {
+    if (native::modal() || history::rich_editor::active())
+        && matches!(msg, WM_HOTKEY | TOGGLE | TRAY | WM_ACTIVATE)
+    {
         return 0;
     }
     let w = if msg == WM_HOTKEY {
@@ -772,6 +774,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
                 ShowWindow(h, SW_HIDE);
             }
         }
+        WM_SHOWWINDOW if w == 0 && history::rich_editor::active() => return 0,
         WM_SHOWWINDOW if w == 0 => {
             notes::clear_feishu(h);
             resident::forget_panel();
