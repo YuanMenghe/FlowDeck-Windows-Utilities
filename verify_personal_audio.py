@@ -21,8 +21,8 @@ from pathlib import Path
 root=Path.cwd()
 sys.path.insert(0,str(root/'src'))
 import app_audio as a, test_app_audio as tests, video_record as video
-assert a.HELPER == root/'tools/flowdeck-audio.exe'
-assert Path(video.__file__).parent == root/'src'
+assert a.HELPER.samefile(root/'tools/flowdeck-audio.exe')
+assert Path(video.__file__).parent.samefile(root/'src')
 suite=unittest.defaultTestLoader.loadTestsFromModule(tests)
 result=unittest.TextTestRunner().run(suite)
 assert result.wasSuccessful() and not result.skipped and result.testsRun>=18
