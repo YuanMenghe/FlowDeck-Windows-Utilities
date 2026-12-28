@@ -22,11 +22,16 @@ pub(super) fn cell(row: Area, index: usize) -> Area {
     }
 }
 
+pub(super) fn index(row: Area, p: Point) -> Option<usize> {
+    (0..3).find(|&i| cell(row, i).contains(p))
+}
+
 pub(super) fn hit(row: Area, p: Point) -> Option<Action> {
-    [Action::OcrCopy, Action::OcrBrush, Action::Ocr]
-        .into_iter()
-        .enumerate()
-        .find_map(|(i, action)| cell(row, i).contains(p).then_some(action))
+    match index(row, p)? {
+        0 => Some(Action::OcrCopy),
+        1 => Some(Action::OcrBrush),
+        _ => Some(Action::Ocr),
+    }
 }
 
 pub(super) unsafe fn paint(dc: HDC, row: Area, pointer: Point) {

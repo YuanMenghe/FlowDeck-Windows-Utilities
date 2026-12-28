@@ -31,6 +31,7 @@ pub(crate) unsafe fn demo(out: &mut std::fs::File) {
         screen,
         source,
         dim,
+        paint_buffer: RefCell::new(None),
         drag: None,
         snap: None,
         pointer: (240, 100),

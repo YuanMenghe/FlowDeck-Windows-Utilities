@@ -109,6 +109,8 @@ struct Surface {
     bmp: HBITMAP,
     bits: *mut u8,
     n: usize,
+    width: i32,
+    height: i32,
 }
 #[cfg(test)]
 pub(crate) unsafe fn preview_overlay(
@@ -145,6 +147,8 @@ impl Surface {
             bmp,
             bits: ptr.cast(),
             n: (w * h * 4) as usize,
+            width: w,
+            height: h,
         };
         if ptr.is_null() || bmp.is_null() || SelectObject(dc, bmp).is_null() {
             None
@@ -226,6 +230,7 @@ struct Session {
     screen: Area,
     source: Surface,
     dim: Surface,
+    paint_buffer: RefCell<Option<Surface>>,
     drag: Option<Point>,
     pointer: Point,
     selection: Option<Selection>,
@@ -295,6 +300,18 @@ struct Toolbar {
 }
 
 impl Toolbar {
+    fn hint_top(self, work: Area, unit: i32, screen_height: i32) -> i32 {
+        let bottom = (work.j + work.h).min(screen_height);
+        let bar_bottom = self.bounds.j + self.bounds.h;
+        (if bar_bottom + 4 + unit * 3 / 4 > bottom {
+            self.bounds.j - unit * 3 / 4 - 4
+        } else {
+            bar_bottom + 4
+        })
+        .max(work.j)
+        .max(0)
+    }
+
     fn action_at(self, p: Point) -> Option<usize> {
         if !self.bounds.contains(p) {
             return None;
@@ -445,6 +462,7 @@ impl Session {
             screen,
             source,
             dim,
+            paint_buffer: RefCell::new(None),
             drag: None,
             snap: None,
             pointer: (p.x - screen.i, p.y - screen.j),
@@ -714,6 +732,44 @@ impl Session {
             .and_then(|e| e.bar.action_at(self.pointer))
             .map_or(-1, |i| i as i32)
     }
+
+    fn hover_strip(&self, point: Point) -> (Option<Area>, Option<usize>) {
+        if let Some(row) = self.ocr_row() {
+            return (Some(row), ocr_strip::index(row, point));
+        }
+        if let Some(row) = self.caption_row() {
+            return (Some(row), self.caption_hit(point));
+        }
+        (self.options_row(), self.options_hit(point))
+    }
+
+    unsafe fn update_hover(&mut self, hwnd: HWND, point: Point) -> bool {
+        let old = self.hovered();
+        let (strip, old_option) = self.hover_strip(self.pointer);
+        self.pointer = point;
+        let hot = self.hovered();
+        let (_, option) = self.hover_strip(point);
+        if let Some(e) = self.selection.as_ref() {
+            if old != hot {
+                InvalidateRect(hwnd, &e.bar.bounds.rect(), 0);
+                if strip.is_none() {
+                    // The hint can change width and follow the hovered button.
+                    // Repaint its band so the old hint disappears as well.
+                    let hint = Area {
+                        i: self.work.i,
+                        j: e.bar.hint_top(self.work, self.unit, self.screen.h),
+                        w: self.work.w,
+                        h: self.unit * 3 / 4,
+                    };
+                    InvalidateRect(hwnd, &hint.rect(), 0);
+                }
+            }
+            if let Some(row) = strip.filter(|_| old_option != option) {
+                InvalidateRect(hwnd, &row.rect(), 0);
+            }
+        }
+        hot >= 0 || option.is_some()
+    }
     fn moved(&mut self, p: Point) {
         self.pointer = p;
         if let Some(e) = self.selection.as_mut() {
@@ -820,6 +876,43 @@ impl Session {
         }
         Action::None
     }
+    unsafe fn paint_frame(&self, dc: HDC, clip: RECT) {
+        let draw = |target| {
+            self.paint(target);
+            if let Some(brush) = &self.ocr_brush {
+                brush.paint(target, self);
+            }
+        };
+        let w = clip.right - clip.left;
+        let h = clip.bottom - clip.top;
+        // Hover damage is a narrow strip. Bound the extra allocation, even
+        // when the screenshot spans several high-resolution displays.
+        if w <= 0 || h <= 0 || i64::from(w) * i64::from(h) > 1_048_576 {
+            draw(dc);
+            return;
+        }
+        let mut cached = self.paint_buffer.borrow_mut();
+        if !cached
+            .as_ref()
+            .is_some_and(|s| s.width >= w && s.height >= h)
+        {
+            *cached = Surface::new(w, h);
+        }
+        if let Some(buffer) = cached.as_ref() {
+            let state = SaveDC(buffer.dc);
+            if state != 0 {
+                SetViewportOrgEx(buffer.dc, -clip.left, -clip.top, null_mut());
+                IntersectClipRect(buffer.dc, clip.left, clip.top, clip.right, clip.bottom);
+                draw(buffer.dc);
+                RestoreDC(buffer.dc, state);
+                if BitBlt(dc, clip.left, clip.top, w, h, buffer.dc, 0, 0, SRCCOPY) != 0 {
+                    return;
+                }
+            }
+        }
+        draw(dc);
+    }
+
     unsafe fn paint(&self, dc: HDC) {
         if let Some(p) = &self.picker {
             p.paint(dc, self);
@@ -1027,15 +1120,7 @@ impl Session {
                                 unit * 4
                             },
                         );
-                        let bottom = (self.work.j + self.work.h).min(h);
-                        let bar_bottom = bar.bounds.j + bar.bounds.h;
-                        let top = if bar_bottom + 4 + unit * 3 / 4 > bottom {
-                            bar.bounds.j - unit * 3 / 4 - 4
-                        } else {
-                            bar_bottom + 4
-                        }
-                        .max(self.work.j)
-                        .max(0);
+                        let top = bar.hint_top(self.work, unit, h);
                         let left = (bar.center(hot as usize).0 - width / 2)
                             .min(self.work.i + self.work.w - width)
                             .max(self.work.i);
@@ -1933,10 +2018,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
             let dc = BeginPaint(hwnd, &mut ps);
             SESSION.with_borrow(|s| {
                 if let Some(s) = s {
-                    s.paint(dc);
-                    if let Some(brush) = &s.ocr_brush {
-                        brush.paint(dc, s);
-                    }
+                    s.paint_frame(dc, ps.rcPaint);
                 }
             });
             EndPaint(hwnd, &ps);
@@ -2114,9 +2196,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
                 let p = (l as i16 as i32, (l >> 16) as i16 as i32);
                 SESSION.with_borrow_mut(|s| {
                     if let Some(s) = s {
-                        let old = s.hovered();
-                        let prev = s.caption_hit(s.pointer);
-                        let prev_option = s.options_hit(s.pointer);
                         if s.selection.is_none() && s.drag.is_none() {
                             s.snap = if GetKeyState(VK_MENU as i32) < 0 {
                                 None
@@ -2125,32 +2204,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
                             };
                             InvalidateRect(hwnd, null_mut(), 0);
                         }
-                        s.pointer = p;
-                        let hot = s.hovered();
-                        if old != hot || prev != s.caption_hit(p) || prev_option != s.options_hit(p)
-                        {
-                            InvalidateRect(hwnd, null_mut(), 0);
-                        }
-                        let cursor =
-                            if hot >= 0 || s.caption_hit(p).is_some() || s.options_hit(p).is_some()
-                            {
-                                IDC_HAND
-                            } else {
-                                match s.handle(p) {
-                                    Some(0 | 4) => IDC_SIZENWSE,
-                                    Some(2 | 6) => IDC_SIZENESW,
-                                    Some(1 | 5) => IDC_SIZENS,
-                                    Some(_) => IDC_SIZEWE,
-                                    None if s
-                                        .selection
-                                        .as_ref()
-                                        .is_some_and(|e| !e.drawing && e.area.contains(p)) =>
-                                    {
-                                        IDC_SIZEALL
-                                    }
-                                    None => IDC_CROSS,
+                        let cursor = if s.update_hover(hwnd, p) {
+                            IDC_HAND
+                        } else {
+                            match s.handle(p) {
+                                Some(0 | 4) => IDC_SIZENWSE,
+                                Some(2 | 6) => IDC_SIZENESW,
+                                Some(1 | 5) => IDC_SIZENS,
+                                Some(_) => IDC_SIZEWE,
+                                None if s
+                                    .selection
+                                    .as_ref()
+                                    .is_some_and(|e| !e.drawing && e.area.contains(p)) =>
+                                {
+                                    IDC_SIZEALL
                                 }
-                            };
+                                None => IDC_CROSS,
+                            }
+                        };
                         SetCursor(LoadCursorW(null_mut(), cursor));
                     }
                 });
@@ -2615,6 +2686,7 @@ unsafe fn synthetic_session() -> Session {
         screen,
         source,
         dim,
+        paint_buffer: RefCell::new(None),
         drag: None,
         snap: None,
         pointer: (0, 0),
@@ -2626,6 +2698,48 @@ unsafe fn synthetic_session() -> Session {
     s.up((589, 275));
     s
 }
+
+#[test]
+fn toolbar_hover_composites_the_updated_strip() {
+    unsafe {
+        let mut session = synthetic_session();
+        let bar = session.selection.as_ref().unwrap().bar;
+        let direct = Surface::new(session.screen.w, session.screen.h).unwrap();
+        let displayed = Surface::new(session.screen.w, session.screen.h).unwrap();
+        session.paint(displayed.dc);
+        let clip = bar.bounds.rect();
+        let pixel = |surface: &Surface, (x, y): Point| {
+            let offset = ((y * surface.width + x) * 4) as usize;
+            let data = &surface.pixels()[offset..offset + 3];
+            [data[0], data[1], data[2]]
+        };
+        let first = bar.center(0);
+        let second = bar.center(1);
+        let probe = |(x, y): Point| (x - bar.cell / 4, y);
+        let before = pixel(&displayed, probe(first));
+        let outside = pixel(&displayed, (0, 0));
+        for point in [first, second] {
+            session.pointer = point;
+            session.paint(direct.dc);
+            session.paint_frame(displayed.dc, clip);
+            GdiFlush();
+            assert!(session.paint_buffer.borrow().is_some());
+            for point in [first, second] {
+                assert_eq!(
+                    pixel(&displayed, probe(point)),
+                    pixel(&direct, probe(point))
+                );
+            }
+            assert_eq!(pixel(&displayed, (0, 0)), outside);
+            if point == first {
+                assert_ne!(pixel(&displayed, probe(first)), before);
+            } else {
+                assert_eq!(pixel(&displayed, probe(first)), before);
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires verify_capture_review.py and private desktop"]
 fn review_session() {

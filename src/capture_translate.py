@@ -227,16 +227,19 @@ def present(ui, data):
     ui.main.pack_configure(fill="both",expand=True)
     ui.status_label.pack_configure(side="bottom",before=ui.main,pady=(6,0))
     ui.page("正在本机识别…")
+    # Capture hides its overlay before the helper maps. Give this explicitly
+    # requested window one foreground handoff without keeping it topmost.
+    max_width, max_height = root.maxsize()
+    width = min(max_width, round(root.winfo_fpixels("510p")))
+    height = min(max_height, round(root.winfo_fpixels("410p")))
+    root.geometry(f"{width}x{height}")
+    root.attributes("-topmost", True)
+    root.deiconify()
+    root.lift()
+    root.after(350, lambda: root.attributes("-topmost", False))
     cached_request = lru_cache(maxsize=50)(request_batch)
     last_edit = {}
     target = tk.StringVar(root,"Simplified Chinese")
-    preview_resize = None
-
-    def resize(e):
-        if e.widget is root and preview_resize is not None:
-            preview_resize()
-
-    root.bind("<Configure>",resize,add="+")
 
     def resume_capture():
         ui.translated_capture = b"FDT0"
@@ -252,19 +255,36 @@ def present(ui, data):
         frame.pack(side="bottom", fill="x", pady=(6,0))
         return frame
 
+    def page(title):
+        ui.page(title)
+        ui.main.winfo_children()[0].configure(font=("Microsoft YaHei UI",10,"bold"))
+
     def review(image, boxes, texts, detected_texts=None):
-        nonlocal preview_resize
         if detected_texts is None:
             detected_texts = tuple(texts)
         current = [image]
+
+        def content():
+            body = ttk.Frame(ui.main)
+            body.pack(fill="both", expand=True, pady=(4,0))
+            body.columnconfigure(0,weight=1)
+            body.rowconfigure(2,weight=1)
+            return body
+
         def show(picture):
             current[0] = picture
+            width,height = body.winfo_width(),body.winfo_height()
+            # Preserve an editable text area even when the monitor is short
+            # or uses a large text scale. Let the image use the space left over.
+            reserved = area.winfo_reqheight() + (prompt.winfo_reqheight() if prompt else 0)
+            bounds = (max(1,min(680,width)),max(1,min(245,height-reserved)))
+            previous = getattr(preview,"rendered",None)
+            if previous is not None and previous[0] is picture and previous[1] == bounds:
+                return
             thumb = picture.copy()
-            width,height = root.winfo_width(),root.winfo_height()
-            reserved = footer.winfo_reqheight() + round(root.winfo_fpixels("130p"))
-            thumb.thumbnail((min(680,width-40 if width>100 else root.winfo_screenwidth()//2),
-                             max(32,min(245,height-reserved if height>100 else root.maxsize()[1]//4))))
+            thumb.thumbnail(bounds)
             preview.image = ImageTk.PhotoImage(thumb,master=root)
+            preview.rendered = (picture,bounds)
             if isinstance(preview,tk.Canvas):
                 preview.configure(width=thumb.width,height=thumb.height)
                 preview.itemconfigure("picture",image=preview.image)
@@ -272,15 +292,10 @@ def present(ui, data):
             else:
                 preview.configure(image=preview.image)
 
-        def resize_preview():
-            if preview.winfo_exists():
-                show(current[0])
-        preview_resize = resize_preview
-
         def editor(lines, readonly):
-            frame = ttk.Frame(ui.main)
-            frame.pack(fill="both", expand=True, pady=(4,0))
-            area = tk.Text(frame, width=54, height=6, wrap="word", undo=True,
+            frame = ttk.Frame(body)
+            frame.grid(row=2,column=0,sticky="nsew")
+            area = tk.Text(frame, width=54, height=2, wrap="word", undo=True,
                            padx=10,pady=8,relief="flat",exportselection=False,
                            font=("Microsoft YaHei UI",10),**text_selection_style())
             scroll = ttk.Scrollbar(frame,command=area.yview)
@@ -303,21 +318,22 @@ def present(ui, data):
                     ui.msg.set("密钥保存失败，请检查输入和本机权限。")
 
         def completed(result):
-            nonlocal preview, footer
+            nonlocal preview, footer, body, prompt, area
             (picture,rendered_boxes), translated = result
-            ui.page("编辑译文  ·  每行对应原图一处")
+            page("翻译结果")
             footer = footer_for_page()
-            preview = tk.Canvas(ui.main,highlightthickness=0,borderwidth=0)
+            body = content()
+            preview = tk.Canvas(body,highlightthickness=0,borderwidth=0,width=1,height=1)
             preview.create_image(0,0,anchor="nw",tags="picture")
-            preview.pack()
-            show(picture)
+            preview.grid(row=0,column=0)
             original = tk.BooleanVar(root,False)
             actions=controls(footer)
             ttk.Checkbutton(actions,text="对照原图",variable=original,
                             command=lambda:show(image if original.get() else picture)).pack(side="left")
-            prompt=ttk.Label(ui.main,text="点击图中文字",anchor="center")
-            prompt.pack(fill="x")
+            prompt=ttk.Label(body,text="点击图中文字",anchor="center")
+            prompt.grid(row=1,column=0,sticky="ew")
             area = editor(translated,False)
+            area.focus_set()
 
             def point_at(event):
                 size=(preview.image.width(),preview.image.height())
@@ -447,14 +463,16 @@ def present(ui, data):
             navigation = controls(footer)
             ui.button(navigation,"返回原文",back)
             ui.button(navigation,"返回截图",resume_capture)
-            footer.bind("<Configure>", lambda _: show(current[0]))
+            body.bind("<Configure>", lambda _: show(current[0]))
+            show(picture)
             ui.msg.set("PNG 保留原始尺寸  ·  文字保存为 UTF-8 TXT")
 
-        ui.page("核对原文  ·  每行对应原图的一处文字")
+        page("核对原文")
         footer = footer_for_page()
-        preview = ttk.Label(ui.main)
-        preview.pack()
-        show(image)
+        body = content()
+        prompt = None
+        preview = ttk.Label(body)
+        preview.grid(row=0,column=0)
         area = editor(texts,False)
         languages = controls(footer)
         for name,lang in [("译成中文","Simplified Chinese"),("译成英文","English")]:
@@ -511,6 +529,7 @@ def present(ui, data):
             submit_button.state(["!disabled"])
             ui.msg.set("正在翻译…")
         submit_button = ui.button(submit_row,"发送文字并翻译",submit,True)
-        footer.bind("<Configure>", lambda _: show(current[0]))
+        body.bind("<Configure>", lambda _: show(current[0]))
+        show(image)
     ui.button(ui.row(),"返回截图",resume_capture)
     ui.run(lambda:recognize(data),lambda result:review(*result))

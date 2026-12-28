@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as folder:
     ct.request.build_opener=lambda *_:Fake()
     ui=notes_ui.Window()
     ui.root.withdraw()
+    ui.root.geometry("+30000+30000")
     short="--short" in sys.argv
     compact=short or "--compact" in sys.argv
     if compact:
@@ -71,6 +72,7 @@ with tempfile.TemporaryDirectory() as folder:
     else:
         ui.start("capture_translate",data)
     wait()
+    assert ui.root.state() == "normal" and ui.root.winfo_viewable(), "translation review must open visibly"
     button("发送文字并翻译").invoke()
     wait()
     assert not replies
@@ -78,10 +80,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert part.instate(["disabled"])
     area=next(w for w in descendants(ui.main) if isinstance(w,ct.tk.Text))
     preview=next(w for w in descendants(ui.main) if isinstance(w,ct.tk.Canvas))
+    assert preview.winfo_viewable() and area.winfo_viewable(), "result should be visible without reopening"
     _,boxes,_=ct.recognize(data)
     size="500x350" if short else "520x395" if compact else "480x460"
     ui.root.geometry(size+"+30000+30000")
-    ui.root.deiconify()
     ui.root.update()
     if compact:
         assert ui.root.winfo_width() <= ui.root.maxsize()[0]
