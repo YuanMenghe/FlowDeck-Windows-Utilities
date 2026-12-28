@@ -770,23 +770,7 @@ unsafe fn menu(h: HWND, p: &Pin) {
             }
         }
         10..=14 => opacity(h, p, OPACITY[choice as usize - 10] as i32),
-        5 => {
-            if let Content::Image {
-                width,
-                height,
-                bgra,
-            } = p.image.as_ref()
-            {
-                if crate::export::save(h, *width, *height, bgra).is_err() {
-                    MessageBoxW(
-                        h,
-                        crate::language::wide!("保存 PNG 失败", "Could not save PNG."),
-                        w!("FlowDeck"),
-                        MB_ICONWARNING,
-                    );
-                }
-            }
-        }
+        5 => save_png(h, p),
         3 => {
             scale(h, p, pt.x, pt.y, 1.);
             opacity(h, p, 255);
@@ -798,6 +782,25 @@ unsafe fn menu(h: HWND, p: &Pin) {
     }
 }
 
+unsafe fn save_png(h: HWND, p: &Pin) {
+    let Content::Image {
+        width,
+        height,
+        bgra,
+    } = p.image.as_ref()
+    else {
+        return;
+    };
+    if crate::export::save(h, *width, *height, bgra).is_err() {
+        MessageBoxW(
+            h,
+            crate::language::wide!("保存 PNG 失败", "Could not save PNG."),
+            w!("FlowDeck"),
+            MB_ICONWARNING,
+        );
+    }
+}
+
 const PIN_LEAVE: u32 = 0x02a3; // WM_MOUSELEAVE
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -806,6 +809,7 @@ enum Quick {
     Region,
     Edit,
     More,
+    Dock(usize),
 }
 
 impl Quick {
@@ -815,6 +819,22 @@ impl Quick {
             Self::Region => crate::language::wide!("局部识别", "Read area"),
             Self::Edit => crate::language::wide!("批注", "Edit"),
             Self::More => crate::language::wide!("贴图工具", "Pin tools"),
+            Self::Dock(id) => match id {
+                0 => crate::language::wide!("图形", "Shape"),
+                1 => crate::language::wide!("箭头", "Arrow"),
+                2 => crate::language::wide!("画笔", "Pen"),
+                3 => crate::language::wide!("马赛克", "Mosaic"),
+                6 => crate::language::wide!("保存 PNG", "Save PNG"),
+                7 => crate::language::wide!("提取文字", "Read text"),
+                11 => crate::language::wide!("文字", "Text"),
+                12 => crate::language::wide!("取消本轮批注", "Discard this edit"),
+                13 => crate::language::wide!("应用到贴图", "Apply to pin"),
+                14 => crate::language::wide!("重做", "Redo"),
+                15 => crate::language::wide!("自动编号", "Number"),
+                18 => crate::language::wide!("退出当前工具", "Exit current tool"),
+                19 => crate::language::wide!("贴图设置", "Pin settings"),
+                _ => crate::language::wide!("撤销", "Undo"),
+            },
         }
     }
 }
@@ -822,23 +842,13 @@ impl Quick {
 const PIN_TOOLS: [Quick; 3] = [Quick::CopyText, Quick::Region, Quick::Edit];
 
 // Display-only overlay. The image and OCR input always use the original buffer.
-unsafe fn badges(h: HWND, p: &Pin) -> impl Iterator<Item = (Quick, RECT)> {
+unsafe fn badge_bounds(h: HWND, preferred: HMONITOR) -> (RECT, i32) {
     let mut r: RECT = zeroed();
-    let Some(preferred) = p.hover.get() else {
-        return quick_layout(r, 96);
-    };
-    if p.drag.get().is_some()
-        || p.selection.get().is_some()
-        || p.draft.borrow().is_some()
-        || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0
-    {
-        return quick_layout(r, 96);
-    }
     GetClientRect(h, &mut r);
     let mut origin: POINT = zeroed();
     let own_dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(h).max(96) as i32;
     if ClientToScreen(h, &mut origin) == 0 {
-        return quick_layout(r, own_dpi);
+        return (r, own_dpi);
     }
     let area = |display: HMONITOR| {
         let mut monitor: MONITORINFO = zeroed();
@@ -849,11 +859,86 @@ unsafe fn badges(h: HWND, p: &Pin) -> impl Iterator<Item = (Quick, RECT)> {
         let area = visible_badge_area(r, monitor.rcWork, origin);
         Some((area, badge_dpi(display, own_dpi)))
     };
-    let (bounds, dpi) = area(preferred)
+    area(preferred)
         .filter(|(bounds, dpi)| quick_layout(*bounds, *dpi).next().is_some())
         .or_else(|| area(MonitorFromWindow(h, MONITOR_DEFAULTTONULL)))
-        .unwrap_or((r, own_dpi));
+        .unwrap_or((r, own_dpi))
+}
+
+unsafe fn badges(h: HWND, p: &Pin) -> impl Iterator<Item = (Quick, RECT)> {
+    let Some(preferred) = p.hover.get().filter(|_| {
+        p.drag.get().is_none()
+            && p.selection.get().is_none()
+            && p.draft.borrow().is_none()
+            && GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT == 0
+    }) else {
+        return quick_layout(zeroed(), 96);
+    };
+    let (bounds, dpi) = badge_bounds(h, preferred);
     quick_layout(bounds, dpi)
+}
+
+#[derive(Clone, Copy)]
+struct Dock {
+    x: i32,
+    y: i32,
+    cell: i32,
+    height: i32,
+    actions: &'static [usize],
+}
+
+impl Dock {
+    fn hit(self, x: i32, y: i32) -> Option<(Quick, RECT)> {
+        if x < self.x || y < self.y || y >= self.y + self.height {
+            return None;
+        }
+        let slot = (x - self.x) / self.cell;
+        let id = *self.actions.get(slot as usize)?;
+        let left = self.x + slot * self.cell;
+        Some((
+            Quick::Dock(id),
+            RECT {
+                left,
+                top: self.y,
+                right: left + self.cell,
+                bottom: self.y + self.height,
+            },
+        ))
+    }
+}
+
+unsafe fn dock(h: HWND, p: &Pin) -> Option<Dock> {
+    if p.drag.get().is_some()
+        || p.selection.get().is_some()
+        || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0
+    {
+        return None;
+    }
+    let editing = p.draft.borrow().is_some();
+    let display = p
+        .hover
+        .get()
+        .or_else(|| editing.then(|| MonitorFromWindow(h, MONITOR_DEFAULTTONULL)))?;
+    let (bounds, dpi) = badge_bounds(h, display);
+    let actions = if editing {
+        &crate::toolbar::PIN_EDIT_ORDER[..]
+    } else {
+        &crate::toolbar::PIN_ORDER[..]
+    };
+    let height = 30 * dpi / 96;
+    let margin = 5 * dpi / 96;
+    let available = bounds.right - bounds.left - 2 * margin;
+    let cell = height.min(available / actions.len() as i32);
+    if cell < 24 * dpi / 96 || bounds.bottom - bounds.top < height * 2 + 4 * margin {
+        return None;
+    }
+    Some(Dock {
+        x: bounds.right - margin - cell * actions.len() as i32,
+        y: bounds.bottom - margin - height,
+        cell,
+        height,
+        actions,
+    })
 }
 
 unsafe fn badge_dpi(display: HMONITOR, fallback: i32) -> i32 {
@@ -912,31 +997,42 @@ unsafe fn quick_action(h: HWND, p: &Pin, action: Quick) {
         Quick::CopyText => read::copy_all(h, p),
         Quick::Region => read::begin(h, p),
         Quick::Edit => edit::begin(h, p),
+        Quick::Dock(id) => match id {
+            0 | 1 | 2 | 3 | 11 | 15 => edit::choose_family(h, p, id),
+            6 => save_png(h, p),
+            7 => quick_menu(h, p, &[Quick::CopyText, Quick::Region]),
+            19 => menu(h, p),
+            _ => {}
+        },
         Quick::More => {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            for (i, tool) in PIN_TOOLS.iter().enumerate() {
-                AppendMenuW(menu, MF_STRING, i + 1, tool.label());
-            }
-            let mut pt: POINT = zeroed();
-            GetCursorPos(&mut pt);
-            let choice = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                pt.x,
-                pt.y,
-                0,
-                h,
-                null(),
-            );
-            DestroyMenu(menu);
-            if IsWindow(h) != 0 && choice > 0 {
-                if let Some(&tool) = PIN_TOOLS.get((choice - 1) as usize) {
-                    quick_action(h, p, tool);
-                }
-            }
+            quick_menu(h, p, &PIN_TOOLS);
+        }
+    }
+}
+
+unsafe fn quick_menu(h: HWND, p: &Pin, tools: &[Quick]) {
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return;
+    }
+    for (i, tool) in tools.iter().enumerate() {
+        AppendMenuW(menu, MF_STRING, i + 1, tool.label());
+    }
+    let mut pt: POINT = zeroed();
+    GetCursorPos(&mut pt);
+    let choice = TrackPopupMenu(
+        menu,
+        TPM_RETURNCMD | TPM_RIGHTBUTTON,
+        pt.x,
+        pt.y,
+        0,
+        h,
+        null(),
+    );
+    DestroyMenu(menu);
+    if IsWindow(h) != 0 && choice > 0 {
+        if let Some(&tool) = tools.get((choice - 1) as usize) {
+            quick_action(h, p, tool);
         }
     }
 }
@@ -945,6 +1041,9 @@ unsafe fn over_badge(h: HWND, p: &Pin, x: i32, y: i32) -> Option<Quick> {
 }
 
 unsafe fn badge_at(h: HWND, p: &Pin, x: i32, y: i32) -> Option<(Quick, RECT)> {
+    if let Some(bar) = dock(h, p) {
+        return bar.hit(x, y);
+    }
     badges(h, p).find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 
@@ -972,7 +1071,7 @@ unsafe fn paint_badge(dc: HDC, action: Quick, mut r: RECT, pressed: bool) {
             Quick::CopyText => Some(11),
             Quick::Region => Some(7),
             Quick::Edit => Some(17),
-            Quick::More => None,
+            Quick::More | Quick::Dock(_) => None,
         } {
             toolbar::glyph(
                 dc,
@@ -1059,6 +1158,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         return DefWindowProcW(h, msg, w, l);
     }
     let editing = p.draft.borrow().is_some();
+    if editing && msg == WM_MOUSEMOVE && GetCapture() != h {
+        hint::watch(h, compact_badge_at(h, &p, x, y).map(|(action, _)| action));
+    }
     if editing && edit::handle(h, &p, msg, w, x, y) {
         return 0;
     }
@@ -1141,8 +1243,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
                 if let Some(selection) = p.selection.get() {
                     read::paint(dc, r, selection);
                 }
-                for (action, r) in badges(h, &p) {
-                    paint_badge(dc, action, r, p.pressed.get() == Some(action));
+                if let Some(bar) = dock(h, &p) {
+                    edit::paint_dock(h, &p, dc, bar);
+                } else {
+                    for (action, r) in badges(h, &p) {
+                        paint_badge(dc, action, r, p.pressed.get() == Some(action));
+                    }
                 }
             }
             EndPaint(h, &ps);
@@ -1292,7 +1398,7 @@ mod tests {
                     PostMessageW(h, WM_KEYDOWN, VK_ESCAPE as usize, 0);
                     false
                 });
-                SendMessageW(h, WM_LBUTTONDOWN, 0, 160 | (100 << 16));
+                SendMessageW(h, WM_LBUTTONDOWN, 0, 160 | (75 << 16));
                 assert!(writer.join().unwrap());
                 let pixels = p
                     .draft
@@ -1303,7 +1409,7 @@ mod tests {
                     .into_owned();
                 assert_eq!(pixels == white, key == VK_ESCAPE);
                 if key == VK_RETURN {
-                    assert_ne!(pixels[(95 * 320 + 160) * 4], 255);
+                    assert_ne!(pixels[(70 * 320 + 160) * 4], 255);
                     edit::command(h, &p, 3);
                     assert!(
                         p.draft
@@ -1740,9 +1846,24 @@ mod tests {
             let display = MonitorFromPoint(pointer, MONITOR_DEFAULTTONULL);
             SendMessageW(hwnd, WM_MOUSEMOVE, 0, xy(client_x, 100));
             assert_eq!(pin.hover.get(), Some(display));
-            let (action, r) = badges(hwnd, &pin).next().unwrap();
-            assert_eq!(action, Quick::CopyText);
-            assert_eq!(r.bottom - r.top, 28 * badge_dpi(display, 96) / 96);
+            let dock = dock(hwnd, &pin);
+            let (action, r) = if let Some(bar) = dock {
+                bar.hit(bar.x + bar.cell / 2, bar.y + 1).unwrap()
+            } else {
+                badges(hwnd, &pin).next().unwrap()
+            };
+            assert_eq!(
+                action,
+                if dock.is_some() {
+                    Quick::Dock(0)
+                } else {
+                    Quick::CopyText
+                }
+            );
+            assert_eq!(
+                r.bottom - r.top,
+                if dock.is_some() { 30 } else { 28 } * badge_dpi(display, 96) / 96
+            );
             assert!(if i == 0 {
                 r.right <= 480
             } else {
@@ -1751,12 +1872,18 @@ mod tests {
             buttons[i] = xy((r.left + r.right) / 2, (r.top + r.bottom) / 2);
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, buttons[i]);
             SendMessageW(hwnd, WM_LBUTTONUP, 0, buttons[i]);
-            assert_eq!(read::SAMPLE.take().unwrap().3, read::Destination::Clipboard);
+            if dock.is_some() {
+                assert!(pin.draft.borrow().is_some());
+                SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+            } else {
+                assert_eq!(read::SAMPLE.take().unwrap().3, read::Destination::Clipboard);
+            }
         }
         SendMessageW(hwnd, WM_LBUTTONDOWN, 0, buttons[1]);
         SendMessageW(hwnd, WM_MOUSEMOVE, 1, buttons[0]);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, buttons[0]);
         assert!(read::SAMPLE.take().is_none());
+        assert!(pin.draft.borrow().is_none());
         DestroyWindow(hwnd);
         println!("PIN PASS hover tools and matching hit targets across adjacent displays");
     }

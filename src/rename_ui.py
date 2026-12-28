@@ -567,7 +567,7 @@ class Editor:
         ui.page('批量重命名')
         page_title = ui.main.winfo_children()[0]
         top=ui.row()
-        ui.button(top,'选择文件…',self.choose,True)
+        ui.button(top,'选择文件…',self.choose)
         ui.button(top,'撤销',lambda:self.travel(False))
         ui.button(top,'重做',lambda:self.travel(True))
         self.toggle=ui.button(top,'显示扩展名',self.toggle_ext)
@@ -675,6 +675,26 @@ class Editor:
         y=ttk.Scrollbar(grid,command=self.tree.yview)
         y.grid(row=1,column=2,sticky='ns')
         self.tree.configure(yscrollcommand=y.set)
+        preview_scroll = next(widget for widget in grid.grid_slaves(row=2, column=1)
+                              if isinstance(widget, ttk.Scrollbar))
+        preview_widgets = (self.tree, preview_scroll, y)
+
+        def toggle_preview():
+            showing = bool(self.tree.winfo_manager())
+            for widget in preview_widgets:
+                if showing:
+                    widget.grid_remove()
+                else:
+                    widget.grid()
+            grid.columnconfigure(1, weight=0 if showing else 3)
+            self.preview_button.configure(text='显示对照' if showing else '隐藏对照')
+            if showing:
+                self.edit_head.grid_configure(pady=(0, 1))
+            else:
+                self.align_preview()
+            self.edit.focus_set()
+
+        self.preview_button = ui.button(pathbar, '隐藏对照', toggle_preview)
         left=ttk.Scrollbar(pane,command=self.edit.yview)
         left.pack(side='right',fill='y')
         self.edit.pack(side='left',fill='both',expand=True)
@@ -723,8 +743,8 @@ class Editor:
         self.issue_label=ttk.Label(status,text='查看异常',foreground=tone('#b83838'),cursor='hand2',takefocus=True)
         self.issue_label.bind('<Button-1>',lambda _:self.jump_issue())
         self.issue_label.bind('<Return>',lambda _:self.jump_issue())
-        for bar in (top,pathbar,bar,order,grid):
-            bar.pack_configure(pady=(4,0))
+        for section in (top,pathbar,bar,order,grid):
+            section.pack_configure(pady=(4,0))
         for section in (top,pathbar,order,self.nav,row):
             for widget in section.winfo_children():
                 if isinstance(widget,(ttk.Button,ttk.Menubutton)):
@@ -765,6 +785,7 @@ class Editor:
         page_title.bind('<Destroy>',lambda _:ui.msg.trace_remove('write',trace))
         self.last=self.snapshot()
         self.refresh()
+        toggle_preview()
         for v in (*self.opts.values(),*self.flags.values()):
             v.trace_add('write',self.preview)
 

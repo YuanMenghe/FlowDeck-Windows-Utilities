@@ -21,7 +21,7 @@ class Editor : Form {
     Editor(string data, uint parentId) {
         parent = parentId;
         input = data;
-        Text = "FlowDeck    ·    编辑副本";
+        Text = "FlowDeck · 飞书文档";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96,96);
@@ -45,6 +45,15 @@ class Editor : Form {
             controller.IsInPrivateModeEnabled = true;
             await view.EnsureCoreWebView2Async(env,controller);
             var core = view.CoreWebView2;
+            try {
+                string theme = File.ReadAllText(Path.Combine(Path.GetDirectoryName(profile), "theme.txt"));
+                core.Profile.PreferredColorScheme = theme == "dark" ? CoreWebView2PreferredColorScheme.Dark :
+                    theme == "system" ? CoreWebView2PreferredColorScheme.Auto : CoreWebView2PreferredColorScheme.Light;
+            } catch (IOException) {
+                core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            } catch (UnauthorizedAccessException) {
+                core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            }
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;

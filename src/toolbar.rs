@@ -2,7 +2,11 @@
 use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*};
 
 // Action IDs follow their glyphs. Keep the four session controls adjacent.
-pub const ORDER: [usize; 18] = [0, 1, 2, 3, 11, 15, 8, 7, 9, 16, 17, 10, 5, 6, 4, 14, 12, 13];
+pub const ORDER: [usize; 19] = [
+    0, 1, 2, 3, 11, 15, 8, 7, 9, 16, 17, 10, 5, 6, 4, 14, 18, 12, 13,
+];
+pub(crate) const PIN_ORDER: [usize; 9] = [0, 1, 2, 3, 11, 15, 7, 6, 19];
+pub(crate) const PIN_EDIT_ORDER: [usize; 11] = [0, 1, 2, 3, 11, 15, 4, 14, 18, 12, 13];
 
 const fn color(rgb: u32) -> u32 {
     rgb.swap_bytes() >> 8
@@ -45,6 +49,15 @@ pub(crate) unsafe fn glyph(dc: HDC, x: i32, y: i32, unit: f32, index: i32, rgb: 
     };
     SelectObject(dc, GetStockObject(NULL_BRUSH));
     match index {
+        18 => path(&[(15, 4), (7, 12), (15, 20)], false),
+        19 => {
+            for (y, handle) in [(6, 9), (12, 16), (18, 10)] {
+                path(&[(3, y), (handle - 2, y)], false);
+                path(&[(handle + 2, y), (21, y)], false);
+                let p = point((handle, y));
+                Ellipse(dc, p.x - u(2), p.y - u(2), p.x + u(2), p.y + u(2));
+            }
+        }
         0 => {
             RoundRect(dc, x - u(10), y - u(8), x + u(10), y + u(8), u(4), u(4));
         }

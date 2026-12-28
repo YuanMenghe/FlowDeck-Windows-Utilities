@@ -5,8 +5,6 @@ import { normalizeMarkdown, applyPreset } from './presets.js'
 const get = id => document.getElementById(id)
 const doc = get('doc')
 const host = window.chrome.webview
-const labels = ['原文', '飞书文档', '群聊总结', '通用清理']
-let source, richSource, original, mode, dirty = false
 const allowed = {
   ALLOWED_TAGS: 'p div br span b i u s sub sup em strong del a h1 h2 h3 h4 h5 h6 blockquote code pre ol ul li table thead tbody tfoot tr th td hr'.split(' '),
   ALLOWED_ATTR: ['href', 'start', 'rowspan','colspan'],
@@ -33,29 +31,12 @@ function plain(text) {
 function status() {
   get('status').textContent = doc.innerText.trim().length + ' 字 · 仅编辑副本'
 }
-function render(index) {
-  if (dirty && !confirm('重新从原文生成会替换当前修改，继续吗？')) return
-  let html = original
-  if (index) {
-    const input = richSource || marked.parse(normalizeMarkdown(source, index))
-    const template = document.createElement('template')
-    template.innerHTML = sanitize(input, index !== 2)
-    applyPreset(template.content, index)
-    html = template.innerHTML
-  }
-  doc.innerHTML = html
-  mode = index
-  dirty = false
-  Array.from(get('modes').children).forEach((button,i)=>button.classList.toggle('active',i===mode))
-  doc.focus()
-  status()
+function formatFeishu(text, html) {
+  const template = document.createElement('template')
+  template.innerHTML = sanitize(html || '') || sanitize(marked.parse(normalizeMarkdown(text)))
+  applyPreset(template.content)
+  return template.content.textContent.trim() ? template.innerHTML : plain(text)
 }
-labels.forEach((label,index)=>{
-  const button = document.createElement('button')
-  button.textContent = label
-  button.onclick = () => { if (mode !== index) render(index) }
-  get('modes').append(button)
-})
 function perform(cmd, arg) {
   doc.focus()
   document.execCommand(cmd,false,arg)
@@ -69,16 +50,20 @@ document.onselectionchange = ()=>{
   const element = getSelection().anchorNode?.parentElement
   if (doc.contains(element)) get('level').value = element.closest('h1,h2,h3')?.localName || 'p'
 }
-doc.oninput = ()=>{dirty=true;status()}
+doc.oninput = status
 doc.ondrop = event=>event.preventDefault()
 doc.onpaste = event=>{
   event.preventDefault()
   const html = event.clipboardData.getData('text/html')
   const text = event.clipboardData.getData('text/plain')
-  perform('insertHTML', (html && sanitize(html)) || sanitize(marked.parse(text)))
+  perform('insertHTML', formatFeishu(text, html))
 }
 doc.onclick = e=>{ if(e.target.closest('a')) e.preventDefault() }
-get('reset').onclick = ()=>render(0)
+get('clean').onclick = () => {
+  const open = get('cleanup').hidden
+  get('cleanup').hidden = !open
+  get('clean').setAttribute('aria-expanded', String(open))
+}
 for (const id of ['trim','blank','join']) {
   get(id).onclick = ()=>{
     if (id==='join' && !confirm('合为一行会转为纯文本，继续吗？')) return
@@ -115,13 +100,9 @@ document.onkeydown = e=>{
 }
 host.addEventListener('message', event=>{
   const [text,html] = event.data
-  richSource = html || ''
-  const safe = sanitize(richSource)
-  source = text
-  if (!safe) richSource = ''
-  original = safe || sanitize(marked.parse(text))
-  if(!original.trim()) original=plain(text)
-  render(0)
+  doc.innerHTML = formatFeishu(text, html)
+  doc.focus()
+  status()
   host.postMessage('loaded')
 })
 host.postMessage('ready')

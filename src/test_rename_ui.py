@@ -1176,7 +1176,8 @@ r.save_undo(plan)
                 ui.root.update()
                 options = (e.match_menu,) if e.match_menu.winfo_ismapped() else e.match_flags
                 widgets = (e.query,e.replacement,e.apply_button,e.next_issue,
-                           e.issue_label,e.commit_button,e.edit,e.tree,*options)
+                           e.issue_label,e.commit_button,e.edit,e.preview_button,*options)
+                self.assertFalse(e.tree.winfo_ismapped())
                 for widget in widgets:
                     self.assertTrue(widget.winfo_ismapped(),str(widget))
                     right=widget.winfo_rootx()-ui.root.winfo_rootx()+widget.winfo_width()
@@ -1186,6 +1187,11 @@ r.save_undo(plan)
                 for option in options:
                     self.assertGreaterEqual(option.winfo_width(),option.winfo_reqwidth())
                 self.assertGreaterEqual(e.edit.winfo_height(),2*e.face.metrics('linespace'))
+                e.preview_button.invoke()
+                ui.root.update()
+                self.assertTrue(e.tree.winfo_ismapped())
+                e.preview_button.invoke()
+                ui.root.update()
         self.assertTrue(e.match_menu.winfo_ismapped())
         menu = ui.root.nametowidget(e.match_menu.cget('menu'))
         menu.invoke(2)

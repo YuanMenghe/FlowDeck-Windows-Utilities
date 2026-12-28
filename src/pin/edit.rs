@@ -140,6 +140,231 @@ pub(super) unsafe fn begin(h: HWND, p: &Pin) {
     InvalidateRect(h, null(), 0);
 }
 
+pub(super) unsafe fn choose_family(h: HWND, p: &Pin, id: usize) {
+    let tool = match id {
+        0 => Tool::Rect,
+        1 => Tool::Arrow,
+        2 => Tool::Pen,
+        3 => Tool::Mosaic,
+        11 => Tool::Text,
+        15 => Tool::Number,
+        _ => return,
+    };
+    begin(h, p);
+    command(h, p, tool_command(tool));
+}
+
+fn family(tool: Tool) -> i32 {
+    match tool {
+        Tool::Rect | Tool::Rounded | Tool::Oval => 0,
+        Tool::Arrow | Tool::DoubleArrow | Tool::Line => 1,
+        Tool::Pen | Tool::Highlight => 2,
+        Tool::Mosaic | Tool::Brush | Tool::Blur => 3,
+        Tool::Text | Tool::Bubble => 11,
+        Tool::Number => 15,
+        Tool::Select => 8,
+        _ => -1,
+    }
+}
+
+fn strip(draft: &Draft) -> Vec<(i32, &'static str, bool)> {
+    let tool = draft.tool;
+    let style = draft.style;
+    let mode = |t, label| (tool_command(t), label, tool == t);
+    let mut options = match family(tool) {
+        0 => vec![
+            mode(Tool::Rect, "□"),
+            mode(Tool::Rounded, "▢"),
+            mode(Tool::Oval, "○"),
+            (OUTLINE, "空心", !style.solid),
+            (SOLID, "实心", style.solid && !style.translucent),
+            (TINTED, "半透明", style.solid && style.translucent),
+        ],
+        1 => vec![
+            mode(Tool::Arrow, "→"),
+            mode(Tool::DoubleArrow, "↔"),
+            mode(Tool::Line, "—"),
+        ],
+        2 => vec![mode(Tool::Pen, "画笔"), mode(Tool::Highlight, "荧光笔")],
+        3 => vec![
+            mode(Tool::Mosaic, "矩形"),
+            mode(Tool::Brush, "涂抹"),
+            mode(Tool::Blur, "模糊"),
+        ],
+        11 => vec![mode(Tool::Text, "文字"), mode(Tool::Bubble, "气泡")],
+        _ => vec![],
+    };
+    if relevant(tool, style, DASHED) {
+        options.extend([
+            (CONTINUOUS, "实线", !style.dashed),
+            (DASHED, "虚线", style.dashed),
+        ]);
+    }
+    if relevant(tool, style, 60) {
+        options.extend([
+            (60, "1", style.width == 1),
+            (61, "3", style.width == 3),
+            (62, "5", style.width == 5),
+        ]);
+    }
+    if matches!(tool, Tool::Text | Tool::Bubble | Tool::Number) {
+        options.extend([
+            (70, "16", style.size == 16),
+            (71, "24", style.size == 24),
+            (72, "32", style.size == 32),
+        ]);
+    }
+    if tool != Tool::Select {
+        options.push((125, "属性…", false));
+    }
+    options
+}
+
+fn option_cells<'a>(
+    bar: Dock,
+    options: &'a [(i32, &'static str, bool)],
+) -> impl Iterator<Item = RECT> + 'a {
+    let width = bar.cell * bar.actions.len() as i32;
+    let top = bar.y - bar.height - 3;
+    let weight = |option: &(i32, &str, bool)| 1 + option.1.chars().count() as i32;
+    let total = options.iter().map(weight).sum::<i32>();
+    let mut offset = 0;
+    options.iter().map(move |option| {
+        let left = bar.x + width * offset / total;
+        offset += weight(option);
+        RECT {
+            left,
+            right: bar.x + width * offset / total,
+            top,
+            bottom: top + bar.height,
+        }
+    })
+}
+
+pub(super) unsafe fn paint_dock(h: HWND, p: &Pin, dc: HDC, bar: Dock) {
+    let mut mouse: POINT = zeroed();
+    let hot = if GetCursorPos(&mut mouse) != 0 && ScreenToClient(h, &mut mouse) != 0 {
+        bar.hit(mouse.x, mouse.y)
+            .and_then(|(action, _)| {
+                if let Quick::Dock(id) = action {
+                    Some(id as i32)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(-1)
+    } else {
+        -1
+    };
+    let state = p.draft.borrow();
+    let draft = state.as_ref();
+    crate::toolbar::draw(
+        dc,
+        bar.x,
+        bar.y,
+        bar.cell,
+        bar.height,
+        0,
+        bar.actions,
+        draft.map_or(-1, |d| family(d.tool)),
+        hot,
+        draft.map_or((false, false), |d| {
+            (!d.marks.is_empty(), !d.redo.is_empty())
+        }),
+    );
+    let Some(draft) = draft else { return };
+    let options = strip(draft);
+    if options.is_empty() {
+        return;
+    }
+    let saved = SaveDC(dc);
+    if saved == 0 {
+        return;
+    }
+    SelectObject(dc, GetStockObject(DC_BRUSH));
+    SelectObject(dc, GetStockObject(DC_PEN));
+    SetDCPenColor(dc, crate::toolbar::EDGE);
+    SetBkMode(dc, TRANSPARENT as i32);
+    let font = CreateFontW(
+        -bar.height * 11 / 25,
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        w!("Microsoft YaHei UI"),
+    );
+    if !font.is_null() {
+        SelectObject(dc, font);
+    }
+    for ((_, label, checked), mut area) in options.iter().zip(option_cells(bar, &options)) {
+        SetDCBrushColor(
+            dc,
+            if *checked {
+                crate::toolbar::SELECTED
+            } else {
+                0xffffff
+            },
+        );
+        SetTextColor(
+            dc,
+            if *checked {
+                crate::toolbar::ACCENT
+            } else {
+                crate::toolbar::INK
+            },
+        );
+        RoundRect(dc, area.left, area.top, area.right, area.bottom, 7, 7);
+        let label: Vec<_> = label.encode_utf16().collect();
+        DrawTextW(
+            dc,
+            label.as_ptr(),
+            label.len() as i32,
+            &mut area,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+    }
+    RestoreDC(dc, saved);
+    if !font.is_null() {
+        DeleteObject(font);
+    }
+}
+
+unsafe fn dock_command(h: HWND, p: &Pin, bar: Dock, x: i32, y: i32) -> bool {
+    if let Some((Quick::Dock(id), _)) = bar.hit(x, y) {
+        match id {
+            4 => command(h, p, 3),
+            18 => command(h, p, 126),
+            12 => command(h, p, 2),
+            13 => command(h, p, 1),
+            14 => command(h, p, 4),
+            _ => choose_family(h, p, id),
+        }
+        return true;
+    }
+    let options = p.draft.borrow().as_ref().map(strip).unwrap_or_default();
+    if let Some((id, _, _)) = options
+        .iter()
+        .zip(option_cells(bar, &options))
+        .find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+        .map(|(opt, _)| *opt)
+    {
+        let id = if id == 125 { menu(h, p) } else { id };
+        if id != 0 && IsWindow(h) != 0 {
+            command(h, p, id);
+        }
+        return true;
+    }
+    false
+}
+
 fn coordinate(value: i32, display: i32, original: u32) -> i32 {
     if display <= 1 {
         return 0;
@@ -449,6 +674,7 @@ pub(super) unsafe fn command(h: HWND, p: &Pin, id: i32) {
         CONTINUOUS | DASHED if relevant(d.tool, d.style, DASHED) => {
             d.style.dashed = id == DASHED;
         }
+        126 => d.tool = Tool::Select,
         _ => {}
     }
     drop(state);
@@ -475,6 +701,13 @@ pub(super) unsafe fn handle(h: HWND, p: &Pin, msg: u32, w: usize, x: i32, y: i32
             msg,
             WM_LBUTTONDOWN | WM_RBUTTONUP | WM_KEYDOWN | WM_LBUTTONDBLCLK
         );
+    }
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) && IsWindowVisible(h) != 0 {
+        if let Some(bar) = dock(h, p) {
+            if dock_command(h, p, bar, x, y) {
+                return true;
+            }
+        }
     }
     match msg {
         WM_SETCURSOR => {
@@ -534,6 +767,9 @@ pub(super) unsafe fn handle(h: HWND, p: &Pin, msg: u32, w: usize, x: i32, y: i32
             let mut state = p.draft.borrow_mut();
             let Some(d) = state.as_mut() else { return true };
             if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+                if d.tool == Tool::Select {
+                    return true;
+                }
                 let mut mark = Mark {
                     tool: d.tool,
                     style: d.style,

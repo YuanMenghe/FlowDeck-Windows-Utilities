@@ -251,6 +251,7 @@ const BUTTONS: [&str; crate::toolbar::ORDER.len()] = [
     "自动编号  N",
     "长截图  J",
     "取色  C",
+    "返回选区",
 ];
 const BUTTONS_EN: [&str; BUTTONS.len()] = [
     "Rectangle  R",
@@ -271,6 +272,7 @@ const BUTTONS_EN: [&str; BUTTONS.len()] = [
     "Number  N",
     "Scroll  J",
     "Pick color  C",
+    "Back to selection",
 ];
 fn button_hint(hot: usize, pending: bool, translated: bool) -> &'static str {
     if pending {
@@ -323,7 +325,7 @@ fn button_slot(action: usize) -> i32 {
 fn toolbar(a: Area, work: Area, u: i32) -> Toolbar {
     let wrapped = (work.w - 12) / CELLS < u * 3 / 4;
     let rows = if wrapped { 2 } else { 1 };
-    let columns = CELLS / rows;
+    let columns = (CELLS + rows - 1) / rows;
     let u = u.min((work.h - 12) / (rows + 1)).max(1);
     let height = u * rows;
     let cell = (u * 21 / 20).min((work.w - 12) / columns).max(1);
@@ -617,6 +619,13 @@ impl Session {
                     }
                     16 => return Action::Motion(false),
                     17 => return Action::Pick,
+                    18 => {
+                        if !self.back_from_caption() {
+                            let e = self.selection.as_mut().unwrap();
+                            e.drawing = false;
+                            e.selected = None;
+                        }
+                    }
                     11 => {
                         if self.back_from_caption() {
                             return Action::None;
@@ -3019,7 +3028,7 @@ fn wrapped_capture_toolbar_hit_targets_and_options() {
         let e = session.selection.as_mut().unwrap();
         e.bar = toolbar(e.area, session.work, session.unit);
         let bar = e.bar;
-        assert_eq!(bar.columns, 9);
+        assert_eq!(bar.columns, 10);
         assert!(bar.cell > (session.work.w - 12) / CELLS);
         assert!(bar.bounds.i >= session.work.i);
         assert!(bar.bounds.i + bar.bounds.w <= session.work.i + session.work.w);
@@ -3068,7 +3077,7 @@ fn wrapped_capture_reserves_an_option_row_when_space_is_split() {
         };
         selection.bar = toolbar(selection.area, session.work, session.unit);
         let bar = selection.bar;
-        assert_eq!(bar.columns, 9);
+        assert_eq!(bar.columns, 10);
         for &action in &crate::toolbar::ORDER {
             assert_eq!(bar.action_at(bar.center(action)), Some(action));
         }
@@ -3099,7 +3108,7 @@ fn capture_bilingual_toolbar() {
         for en in [false, true, false] {
             language::test_english(en);
             let bar = s.selection.as_ref().unwrap().bar;
-            assert!(crate::toolbar::ORDER.ends_with(&[4, 14, 12, 13]));
+            assert!(crate::toolbar::ORDER.ends_with(&[4, 14, 18, 12, 13]));
             for &i in &crate::toolbar::ORDER {
                 s.pointer = bar.center(i);
                 assert_eq!(s.hovered(), i as i32);

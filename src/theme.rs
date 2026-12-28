@@ -89,7 +89,7 @@ pub unsafe fn append(menu: HMENU) {
         menu,
         MF_POPUP,
         sub as usize,
-        language::wide!("动作盘和剪贴板外观", "Action panel and clipboard theme"),
+        language::wide!("FlowDeck 外观", "FlowDeck appearance"),
     ) == 0
     {
         DestroyMenu(sub);

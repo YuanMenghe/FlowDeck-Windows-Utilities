@@ -265,37 +265,38 @@ fn quick_actions() {
             let (_, r) = badges(h, &p).find(|(a, _)| *a == action).unwrap();
             (((r.left + r.right) / 2) | (((r.top + r.bottom) / 2) << 16)) as isize
         };
-        let full = at(Quick::CopyText);
-        let part = at(Quick::Region);
-        let edit = at(Quick::Edit);
+        let bar = dock(h, &p).unwrap();
+        let center = |slot| {
+            (bar.x + slot * bar.cell + bar.cell / 2 | ((bar.y + bar.height / 2) << 16)) as isize
+        };
+        let first_tool = center(0);
+        let another_tool = center(1);
         if let Some(dir) = std::env::var_os("FLOWDECK_TOOLBAR_PREVIEW") {
             let Content::Image { bgra, .. } = p.image.as_ref() else {
                 unreachable!()
             };
             let png = crate::capture::preview_overlay(640, 360, bgra, |dc| {
-                for (action, r) in badges(h, &p) {
-                    paint_badge(dc, action, r, false);
-                }
+                edit::paint_dock(h, &p, dc, bar);
             });
             std::fs::write(std::path::PathBuf::from(dir).join("hover.png"), png).unwrap();
         }
         UpdateWindow(h);
-        send(WM_LBUTTONDOWN, part);
-        send(WM_LBUTTONUP, full);
-        assert!(SAMPLE.take().is_none() && p.selection.get().is_none());
-        send(WM_LBUTTONDOWN, edit);
+        send(WM_LBUTTONDOWN, first_tool);
+        send(WM_LBUTTONUP, another_tool);
+        assert!(p.draft.borrow().is_none());
+        send(WM_LBUTTONDOWN, first_tool);
         send(WM_CANCELMODE, 0);
         assert!(p.pressed.get().is_none() && p.draft.borrow().is_none());
-        send(WM_LBUTTONDOWN, part);
-        send(WM_LBUTTONUP, part);
+        quick_action(h, &p, Quick::Region);
         assert!(p.selection.get().is_some() && badges(h, &p).count() == 0);
         send(WM_LBUTTONDOWN, 40 | (80 << 16));
         send(WM_LBUTTONUP, 140 | (160 << 16));
         let (w, height, _, destination) = SAMPLE.take().unwrap();
         assert_eq!(destination, Destination::Review);
         assert_eq!((w, height), (100, 80));
-        send(WM_LBUTTONDOWN, edit);
-        send(WM_LBUTTONUP, edit);
+        send(WM_MOUSEMOVE, first_tool);
+        send(WM_LBUTTONDOWN, first_tool);
+        send(WM_LBUTTONUP, first_tool);
         assert!(p.draft.borrow().is_some() && badges(h, &p).count() == 0);
         send(WM_LBUTTONDOWN, 120 | (150 << 16));
         send(WM_LBUTTONUP, 280 | (200 << 16));
@@ -327,7 +328,7 @@ fn quick_actions() {
                 Quick::CopyText => assert_eq!(SAMPLE.take().unwrap().3, Destination::Clipboard),
                 Quick::Region => assert!(p.selection.get().is_some()),
                 Quick::Edit => assert!(p.draft.borrow().is_some()),
-                Quick::More => unreachable!(),
+                Quick::More | Quick::Dock(_) => unreachable!(),
             }
             if action != Quick::CopyText {
                 SendMessageW(h, WM_KEYDOWN, VK_ESCAPE as usize, 0);

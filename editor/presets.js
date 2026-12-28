@@ -1,5 +1,5 @@
-// Built-in FlowDeck presets for common office clipboard content.
-export function normalizeMarkdown(source, mode) {
+// Normalize office Markdown for pasting into Feishu Docs.
+export function normalizeMarkdown(source) {
   const notes = new Map()
   let fence
   const lines = source.split(/\r?\n/).map(line => {
@@ -15,7 +15,6 @@ export function normalizeMarkdown(source, mode) {
       notes.set(definition[1], definition[2])
       return ''
     }
-    if (mode === 3) return line
     return line
       .replace(/^(\s*)(\d)\uFE0F?\u20E3\s*/, '$1$2. ')
       .replace(/^(\s*)(\d{1,3})、\s*/, '$1$2. ')
@@ -48,26 +47,14 @@ export function normalizeMarkdown(source, mode) {
     Array.from(notes.values(), (note, index) => (index + 1) + '. ' + note).join('\n')
 }
 
-export function applyPreset(fragment, mode) {
+export function applyPreset(fragment) {
   const unwrap = element => element.replaceWith(...element.childNodes)
-  if (mode === 2) {
-    for (const block of fragment.querySelectorAll('pre')) block.remove()
-    for (const heading of fragment.querySelectorAll('h3')) {
-      const paragraph = heading.ownerDocument.createElement('p')
-      const bold = heading.ownerDocument.createElement('strong')
-      bold.append(...heading.childNodes)
-      paragraph.append(bold)
-      heading.replaceWith(paragraph)
-    }
-  }
-  if (mode !== 3) {
-    for (const line of fragment.querySelectorAll('hr')) line.remove()
-    for (const quote of fragment.querySelectorAll('blockquote')) unwrap(quote)
-    for (const code of fragment.querySelectorAll('code:not(pre code)')) unwrap(code)
-    for (const link of fragment.querySelectorAll('a')) {
-      const url = link.getAttribute('href')
-      link.replaceWith(link.textContent + (mode === 1 && url ? '（' + url + '）' : ''))
-    }
+  for (const line of fragment.querySelectorAll('hr')) line.remove()
+  for (const quote of fragment.querySelectorAll('blockquote')) unwrap(quote)
+  for (const code of fragment.querySelectorAll('code:not(pre code)')) unwrap(code)
+  for (const link of fragment.querySelectorAll('a')) {
+    const url = link.getAttribute('href')
+    link.replaceWith(link.textContent + (url ? '（' + url + '）' : ''))
   }
   const text = fragment.ownerDocument.createTreeWalker(fragment, NodeFilter.SHOW_TEXT)
   while (text.nextNode()) {

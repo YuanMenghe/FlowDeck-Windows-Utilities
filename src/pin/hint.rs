@@ -27,6 +27,7 @@ unsafe fn tracking(pin: HWND, flags: u32) -> bool {
 pub(super) unsafe fn clear(pin: HWND) {
     if let Some(hint) = HINT.get().filter(|hint| hint.pin == pin) {
         HINT.set(None);
+        InvalidateRect(pin, null(), 0);
         tracking(pin, TME_CANCEL | TME_HOVER);
         if !hint.window.is_null() {
             DestroyWindow(hint.window);
@@ -48,6 +49,7 @@ pub(super) unsafe fn watch(pin: HWND, action: Option<Quick>) {
                 action,
                 window: null_mut(),
             }));
+            InvalidateRect(pin, null(), 0);
         }
     }
 }

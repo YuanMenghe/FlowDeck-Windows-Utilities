@@ -89,13 +89,13 @@
                 }
             }
             Label {
-                x: 43px; y: 0px; width: entry.pinned ? 134px : 170px; height: 37px;
+                x: 43px; y: 0px; width: entry.pinned ? 145px : 170px; height: 37px;
                 text: entry.title; label-align: left; font-size: 13px;
                 ink: i == root.selected ? (DeckColors.dark ? DeckColors.teal : #00685f) : (DeckColors.dark ? DeckColors.ink : #21363f);
             }
-            if entry.pinned : Label {
-                x: 181px; y: 0px; width: 36px; height: 37px;
-                text: NativeText.english ? "Pinned" : "固定"; ink: DeckColors.dark ? #ffda92 : #99701b; font-size: NativeText.english ? 10px : 12px;
+            if entry.pinned : Image {
+                x: 195px; y: 11px; width: 15px; height: 15px;
+                source: @image-url("icons/pin.svg"); colorize: DeckColors.teal;
             }
         }
         Rectangle {
