@@ -602,7 +602,7 @@ def quick(folder,stop,*,scan=active_apps,devices=None,maximum=LIMIT):
         '音轨检查（不计程序补入的静音，检测到信号不代表人声清晰）\n'
         +'\n'.join(sorted(reports))+'\n\n'
         +('请检查\n'+'\n'.join(sorted(notes))+'\n\n' if notes else '')
-        +'各音轨从同一起点对齐。系统输出含默认设备的应用和提示音，使用分轨时请静音总轨以免回声。\n'
+        +'各音轨从同一起点对齐。双源录音默认播放系统与麦克风混音。分轨编辑时请静音混音轨，系统输出与应用轨也不要重复播放。\n'
         '同一程序路径下连续的父子进程共用一轨。不同程序之间存在父子关系时，父进程轨也可能含子进程声音。\n'
         '短音效或新启动应用的开头可能只有总轨收录。\n',encoding='utf-8-sig')
     return 2 if notes else 0
@@ -672,14 +672,27 @@ def save_recording(folder, tracks, status):
 
     recording = folder.parent / ("录音-" + folder.name + ".mka")
     pending = folder / "recording.mka"
-    # Normal playback starts with the complete system mix. Other tracks stay selectable.
+    # Players generally decode only the first/default track. Keep all originals.
     tracks = sorted(tracks, key=lambda entry: not entry[0].stem.startswith("系统输出"))
     try:
         command = [encoder(), "-v", "error", "-nostdin", "-n"]
         for track, _ in tracks:
             command.extend(["-i", str(track)])
-        for index, (track, _) in enumerate(tracks):
-            command.extend(["-map", f"{index}:a:0", f"-metadata:s:a:{index}", f"title={track.stem}"])
+        mic = next((i for i, (p, _) in enumerate(tracks) if p.stem == "麦克风"), None)
+        streams = [(f"{i}:a:0", p.stem) for i, (p, _) in enumerate(tracks)]
+        if mic is not None and tracks[0][0].stem.startswith("系统输出"):
+            # Never sum application tracks into loopback: it already includes them.
+            # Reduce rumble and ease down quiet gaps without muting soft speech.
+            # Only the playback mix is filtered, never the archived microphone.
+            command.extend(["-filter_complex",
+                            f"[{mic}:a:0]highpass=f=80,agate=threshold=0.008:range=0.32:"
+                            "ratio=2:attack=3:release=220:knee=3[voice];"
+                            "[0:a:0][voice]amix=inputs=2:duration=longest:"
+                            "weights='1 2':normalize=0,alimiter=limit=0.95:level=0:latency=1[mix]"])
+            streams.insert(0, ("[mix]", "会议混音（系统输出 + 麦克风）"))
+        for index, (source, title) in enumerate(streams):
+            command.extend(["-map", source, f"-metadata:s:a:{index}", f"title={title}",
+                            f"-disposition:a:{index}", "default" if index == 0 else "0"])
         command.extend(["-c:a", "flac", "-compression_level", "3", str(pending)])
         subprocess.run(command, check=True, timeout=600, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)

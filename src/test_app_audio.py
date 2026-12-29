@@ -26,6 +26,31 @@ class Process:
 
 
 class AudioTests(unittest.TestCase):
+    def test_default_playback_uses_both_sources_without_duplicating_apps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "test"
+            mic, app, system = [(folder / (name + ".wav"), 1)
+                                for name in ("麦克风", "app", "系统输出")]
+            for tracks, expected in [
+                ([app, mic, system], ["[mix]", "0:a:0", "1:a:0", "2:a:0"]),
+                ([mic], ["0:a:0"]), ([app, system], ["0:a:0", "1:a:0"])
+            ]:
+                with patch("video_record.encoder", return_value="ffmpeg"), patch.object(
+                    a.subprocess, "run", side_effect=OSError("stop before publish")
+                ) as run:
+                    a.save_recording(folder, tracks, 0)
+                cmd = run.call_args.args[0]
+                self.assertEqual([cmd[i+1] for i,x in enumerate(cmd) if x == "-map"], expected)
+                self.assertEqual(cmd.count("default"), 1)
+                self.assertEqual(cmd[cmd.index("-disposition:a:0")+1], "default")
+                if "[mix]" in expected:
+                    graph = cmd[cmd.index("-filter_complex")+1]
+                    self.assertIn("[2:a:0]highpass=", graph)
+                    self.assertIn("agate=", graph)
+                    self.assertIn("[0:a:0][voice]amix", graph)
+                else:
+                    self.assertNotIn("-filter_complex", cmd)
+
     def test_audio_directory_is_saved_and_loaded(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(a.os.environ, LOCALAPPDATA=tmp):
             folder = Path(tmp) / "会议 录音"
