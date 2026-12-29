@@ -14,8 +14,8 @@ fn faces() -> [&'static str; 4] {
         "Arial",
     ]
 }
-fn slots() -> &'static [usize] {
-    if DRAFT.get().is_some() {
+fn slots(draft: bool) -> &'static [usize] {
+    if draft {
         &[0, 1, 2, 3, 4, 5, 6, 7, 12, 9, 10]
     } else {
         &[11, 9, 0, 1, 2, 3, 4, 5, 6, 7, 12, 8, 10]
@@ -38,6 +38,10 @@ fn slot_width(i: usize, unit: i32) -> i32 {
 }
 impl Session {
     pub(super) fn caption_row(&self) -> Option<toolbar::Options> {
+        self.caption_layout(DRAFT.get().is_some())
+    }
+
+    pub(super) fn caption_layout(&self, draft: bool) -> Option<toolbar::Options> {
         let e = self.selection.as_ref()?;
         let selected = e.selected.and_then(|i| e.log.get(i));
         if !e.drawing
@@ -51,15 +55,11 @@ impl Session {
         {
             return None;
         }
-        let widths: Vec<_> = slots()
+        let widths: Vec<_> = slots(draft)
             .iter()
             .map(|&i| slot_width(i, e.bar.row_height))
             .collect();
-        let groups = if DRAFT.get().is_some() {
-            [2, 9]
-        } else {
-            [4, 11]
-        };
+        let groups = if draft { [2, 9] } else { [4, 11] };
         self.option_strip(e, tool_button(e.tool), &widths, &groups)
     }
     pub(super) fn option_strip(
@@ -122,7 +122,7 @@ impl Session {
     }
 }
 pub(super) fn caption_slot(row: &toolbar::Options, p: Point) -> Option<usize> {
-    row.hit(p.0, p.1).map(|i| slots()[i])
+    row.hit(p.0, p.1).map(|i| slots(DRAFT.get().is_some())[i])
 }
 pub(super) fn back() -> Action {
     if SESSION.with_borrow_mut(|s| s.as_mut().is_some_and(Session::back_from_caption)) {
@@ -245,7 +245,7 @@ pub(super) unsafe fn paint(dc: HDC, row: &toolbar::Options, e: &Selection, p: Po
         .and_then(|i| e.log.get(i))
         .map_or(e.tool, |m| m.tool);
     let hot_slot = row.hit(p.0, p.1);
-    for (slot, (&i, &a)) in slots().iter().zip(&row.cells).enumerate() {
+    for (slot, (&i, &a)) in slots(draft.is_some()).iter().zip(&row.cells).enumerate() {
         let hot = hot_slot == Some(slot);
         let disabled = i == 8 && (draft.is_some() || e.selected.is_none());
         let mut r = a;
@@ -364,7 +364,7 @@ fn text_strip_stays_on_screen_and_shows_outline_color() {
     let row = s.caption_row().unwrap();
     assert!(row.bounds.left >= s.work.i && row.bounds.right <= s.work.i + s.work.w);
     assert!(row.bounds.top >= s.work.j && row.bounds.bottom <= s.work.j + s.work.h);
-    for (&i, a) in slots().iter().zip(&row.cells) {
+    for (&i, a) in slots(false).iter().zip(&row.cells) {
         assert_eq!(
             s.caption_hit(((a.left + a.right) / 2, (a.top + a.bottom) / 2)),
             Some(i)
@@ -374,7 +374,7 @@ fn text_strip_stays_on_screen_and_shows_outline_color() {
         let dest = Surface::new(s.screen.w, s.screen.h).unwrap();
         paint(dest.dc, &row, s.selection.as_ref().unwrap(), (-1, -1));
         GdiFlush();
-        let a = row.cells[slots().iter().position(|i| *i == 12).unwrap()];
+        let a = row.cells[slots(false).iter().position(|i| *i == 12).unwrap()];
         let diameter = ((a.bottom - a.top) / 3).clamp(5, 12);
         assert_eq!(
             GetPixel(dest.dc, a.right - 3 - diameter / 2, (a.top + a.bottom) / 2),
@@ -445,10 +445,8 @@ pub(super) fn with_test_caption(mut s: Session) -> Session {
         let original = s.selection.as_ref().unwrap().data.clone();
         let e = s.selection.as_mut().unwrap();
         e.tool = Tool::Text;
-        DRAFT.set(Some(e.style));
-        let row = s.caption_row().unwrap();
-        let draft_slots = slots();
-        DRAFT.take();
+        let row = s.caption_layout(true).unwrap();
+        let draft_slots = slots(true);
         assert!(row.bounds.top >= 0 && row.bounds.bottom <= s.screen.h);
         let click = |i| {
             let a = row.cells[draft_slots.iter().position(|&slot| slot == i).unwrap()];

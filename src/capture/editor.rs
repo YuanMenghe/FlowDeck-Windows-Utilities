@@ -562,19 +562,36 @@ unsafe fn edit_caption(
     } else {
         48 + style.size as i32 * 2
     });
+    let left = p.0.clamp(work.i, work.i + work.w - width);
     let mut top = p.1.clamp(work.j, work.j + work.h - height);
     if inline {
-        if let Some(row) = SESSION.with_borrow(|s| s.as_ref()?.caption_row()) {
-            let row = row.bounds;
-            if top < row.bottom && top + height > row.top {
-                let above = row.top - work.j;
-                let below = work.j + work.h - row.bottom;
-                height = height.min(above.max(below));
-                top = if above >= below {
-                    row.top - height
-                } else {
-                    row.bottom
-                };
+        // The draft removes some options and can fit on a different side of
+        // the main toolbar. Avoid the controls that will actually be drawn.
+        let blocked = SESSION.with_borrow(|s| {
+            let session = s.as_ref()?;
+            let draft = session.caption_layout(true)?;
+            let primary = session.selection.as_ref()?.bar.bounds.rect();
+            draft
+                .rows
+                .into_iter()
+                .chain([primary])
+                .filter(|row| left < row.right && left + width > row.left)
+                .map(|row| (row.top, row.bottom))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        });
+        if let Some((bar_top, bar_bottom)) = blocked {
+            if top < bar_bottom && top + height > bar_top {
+                let above = (bar_top - work.j).max(0);
+                let below = (work.j + work.h - bar_bottom).max(0);
+                let room = above.max(below);
+                if room > 0 {
+                    height = height.min(room);
+                    top = if above >= below {
+                        (bar_top - height).max(work.j)
+                    } else {
+                        bar_bottom
+                    };
+                }
             }
         }
     }
@@ -590,7 +607,7 @@ unsafe fn edit_caption(
             } else {
                 WS_VSCROLL | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32
             },
-        p.0.clamp(work.i, work.i + work.w - width),
+        left,
         top,
         width,
         height,
@@ -694,6 +711,96 @@ unsafe fn edit_caption(
         text
     } else {
         String::new()
+    }
+}
+
+#[test]
+fn inline_caption_does_not_cover_the_draft_controls() {
+    use std::ptr::null;
+    thread_local! { static OVERLAPS: Cell<Option<bool>> = const { Cell::new(None) }; }
+    unsafe extern "system" fn inspect(owner: HWND, msg: u32, w: usize, l: isize) -> isize {
+        if msg != WM_APP {
+            return DefWindowProcW(owner, msg, w, l);
+        }
+        let edit = FindWindowExW(owner, null_mut(), w!("EDIT"), null());
+        let options = SESSION.with_borrow(|s| s.as_ref()?.caption_row());
+        if let (Some(options), false) = (options, edit.is_null()) {
+            let mut rect: RECT = zeroed();
+            let mut origin: POINT = zeroed();
+            if GetWindowRect(edit, &mut rect) != 0 && ClientToScreen(owner, &mut origin) != 0 {
+                let touches = options.rows.iter().any(|r| {
+                    rect.left - origin.x < r.right
+                        && rect.right - origin.x > r.left
+                        && rect.top - origin.y < r.bottom
+                        && rect.bottom - origin.y > r.top
+                });
+                OVERLAPS.set(Some(touches));
+            }
+        }
+        0
+    }
+    unsafe {
+        language::test_english(false);
+        let mut session = synthetic_session();
+        session.work = Area {
+            i: 0,
+            j: 0,
+            w: 485,
+            h: 218,
+        };
+        let work = session.work;
+        let selection = session.selection.as_mut().unwrap();
+        selection.drawing = true;
+        selection.tool = Tool::Text;
+        selection.bar = Toolbar {
+            bounds: Area {
+                i: 32,
+                j: 100,
+                w: 440,
+                h: 76,
+            },
+            columns: 10,
+            cell: 44,
+            row_height: 38,
+        };
+        assert!(session.caption_row().unwrap().bounds.bottom <= 100);
+        let draft = session.caption_layout(true).unwrap();
+        assert!(draft.bounds.top >= 176);
+        SESSION.replace(Some(session));
+        let owner = CreateWindowExW(
+            0,
+            w!("STATIC"),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            work.w,
+            work.h,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!owner.is_null());
+        assert_ne!(
+            SetWindowLongPtrW(owner, GWLP_WNDPROC, inspect as *const () as isize),
+            0
+        );
+        OVERLAPS.set(None);
+        assert_ne!(PostMessageW(owner, WM_APP, 0, 0), 0);
+        assert_ne!(PostMessageW(owner, WM_KEYDOWN, VK_ESCAPE as usize, 0), 0);
+        let result = edit_caption(
+            owner,
+            (60, 145),
+            &mut Style::default(),
+            work.rect(),
+            InputKind::Inline,
+            "",
+        );
+        DestroyWindow(owner);
+        SESSION.take();
+        assert!(result.is_empty());
+        assert_eq!(OVERLAPS.get(), Some(false));
     }
 }
 
