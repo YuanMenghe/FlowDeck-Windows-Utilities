@@ -2,7 +2,6 @@ use super::*;
 
 pub(super) const COLORS: [u32; 6] = [0xed3541, 0x2879de, 0x14a78b, 0xffba36, 0x191919, 0xffffff];
 const SIZES: [u8; 8] = [12, 16, 20, 24, 32, 48, 64, 96];
-const EDGES: [i32; 14] = [0, 29, 45, 54, 63, 72, 81, 90, 99, 118, 135, 151, 166, 182];
 thread_local! {
     pub(super) static DRAFT: Cell<Option<Style>> = const { Cell::new(None) };
 }
@@ -15,24 +14,30 @@ fn faces() -> [&'static str; 4] {
         "Arial",
     ]
 }
-fn cell(row: Area, i: usize) -> Area {
-    let i = match i {
-        12 => 8,
-        11 => 9,
-        9 => 10,
-        8 => 11,
-        10 => 12,
-        _ => i,
-    };
-    let x = |k: usize| row.i + row.w * EDGES[k] / EDGES[13];
-    Area {
-        i: x(i),
-        w: x(i + 1) - x(i),
-        ..row
+fn slots() -> &'static [usize] {
+    if DRAFT.get().is_some() {
+        &[0, 1, 2, 3, 4, 5, 6, 7, 12, 9, 10]
+    } else {
+        &[11, 9, 0, 1, 2, 3, 4, 5, 6, 7, 12, 8, 10]
     }
 }
+
+fn slot_width(i: usize, unit: i32) -> i32 {
+    match i {
+        0 => toolbar::option_width(text("微软雅黑 ▾", "SimSun ▾"), unit),
+        1 => toolbar::option_width("96 ▾", unit),
+        2..=7 => unit * 17 / 24,
+        8 => toolbar::option_width(text("删除", "Del"), unit),
+        9 => toolbar::option_width(text("气泡", "Callout"), unit),
+        10 => toolbar::option_width(text("返回", "Back"), unit),
+        11 => toolbar::option_width(text("纯字", "Text"), unit),
+        12 => toolbar::option_width(text("描边 ▾", "Edge ▾"), unit) + unit / 4,
+        _ => unreachable!(),
+    }
+    .max(1)
+}
 impl Session {
-    pub(super) fn caption_row(&self) -> Option<Area> {
+    pub(super) fn caption_row(&self) -> Option<toolbar::Options> {
         let e = self.selection.as_ref()?;
         let selected = e.selected.and_then(|i| e.log.get(i));
         if !e.drawing
@@ -46,44 +51,44 @@ impl Session {
         {
             return None;
         }
-        let mut row = self.option_strip(e)?;
-        let left = self.work.i.max(0);
-        let right = (self.work.i + self.work.w).min(self.screen.w);
-        let padding = ((right - left - 1) / 2).clamp(0, 6);
-        let left = left + padding;
-        let right = right - padding;
-        if right <= left {
-            return None;
-        }
-        // A wrapped toolbar is only nine buttons wide. The single-row text
-        // controls can use the full work area without moving the main buttons.
-        let width = row.w.max(e.bar.row_height * 16).min(right - left);
-        row.i = (row.i + row.w - width).clamp(left, right - width);
-        row.w = width;
-        Some(row)
-    }
-    pub(super) fn option_strip(&self, e: &Selection) -> Option<Area> {
-        let b = e.bar.bounds;
-        let row_height = e.bar.row_height;
-        let bottom = (self.work.j + self.work.h).min(self.screen.h);
-        let below = b.j + b.h + 3;
-        let min_height = (row_height * 3 / 4).max(1);
-        let ideal = (row_height * 7 / 8).max(min_height);
-        let room_above = b.j - 3 - self.work.j;
-        let room_below = bottom - below;
-        let (j, h) = if room_below >= min_height && (b.j >= e.area.j || room_above < min_height) {
-            (below, room_below.min(ideal))
-        } else if room_above >= min_height {
-            let h = room_above.min(ideal);
-            (b.j - h - 3, h)
+        let widths: Vec<_> = slots()
+            .iter()
+            .map(|&i| slot_width(i, e.bar.row_height))
+            .collect();
+        let groups = if DRAFT.get().is_some() {
+            [2, 9]
         } else {
-            return None;
+            [4, 11]
         };
-        Some(Area { j, h, ..b })
+        self.option_strip(e, tool_button(e.tool), &widths, &groups)
+    }
+    pub(super) fn option_strip(
+        &self,
+        e: &Selection,
+        action: usize,
+        widths: &[i32],
+        groups: &[usize],
+    ) -> Option<toolbar::Options> {
+        let b = e.bar.bounds;
+        let work = RECT {
+            left: self.work.i.max(0),
+            top: self.work.j.max(0),
+            right: (self.work.i + self.work.w).min(self.screen.w),
+            bottom: (self.work.j + self.work.h).min(self.screen.h),
+        };
+        toolbar::Options::fit(
+            work,
+            b.rect(),
+            e.bar.center(action).0,
+            e.bar.row_height,
+            b.j >= e.area.j,
+            widths,
+            groups,
+        )
     }
     pub(super) fn caption_hit(&self, p: Point) -> Option<usize> {
         let row = self.caption_row()?;
-        (0..13).find(|&i| cell(row, i).contains(p))
+        caption_slot(&row, p)
     }
     pub(super) fn back_from_caption(&mut self) -> bool {
         if self.caption_row().is_none() {
@@ -115,6 +120,9 @@ impl Session {
             self.rebuild();
         }
     }
+}
+pub(super) fn caption_slot(row: &toolbar::Options, p: Point) -> Option<usize> {
+    row.hit(p.0, p.1).map(|i| slots()[i])
 }
 pub(super) fn back() -> Action {
     if SESSION.with_borrow_mut(|s| s.as_mut().is_some_and(Session::back_from_caption)) {
@@ -222,7 +230,7 @@ pub(super) unsafe fn edit_color(dc: HDC) -> isize {
     SetDCBrushColor(dc, bg);
     GetStockObject(DC_BRUSH) as isize
 }
-pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, p: Point) {
+pub(super) unsafe fn paint(dc: HDC, row: &toolbar::Options, e: &Selection, p: Point) {
     use crate::toolbar;
     let draft = DRAFT.get();
     let st = draft.unwrap_or(e.style);
@@ -231,17 +239,16 @@ pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, p: Point) {
     let brush = GetStockObject(DC_BRUSH);
     let old = SelectObject(dc, brush);
     let pen = SelectObject(dc, GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc, 0xffffff);
-    RoundRect(dc, row.i, row.j, row.i + row.w, row.j + row.h, 16, 16);
+    row.paint_backgrounds(dc);
     let actual = e
         .selected
         .and_then(|i| e.log.get(i))
         .map_or(e.tool, |m| m.tool);
-    for i in 0..13 {
-        let a = cell(row, i);
-        let hot = a.contains(p);
+    let hot_slot = row.hit(p.0, p.1);
+    for (slot, (&i, &a)) in slots().iter().zip(&row.cells).enumerate() {
+        let hot = hot_slot == Some(slot);
         let disabled = i == 8 && (draft.is_some() || e.selected.is_none());
-        let mut r = a.rect();
+        let mut r = a;
         let selected = i == 10
             || (draft.is_none()
                 && ((i == 9 && actual == Tool::Bubble) || (i == 11 && actual == Tool::Text)))
@@ -267,10 +274,10 @@ pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, p: Point) {
             11 if draft.is_some() => "",
             11 => text("纯字", "Text"),
             12 => {
-                if let Some(rgb) = st.outline.filter(|_| a.w >= 28) {
-                    let diameter = (a.h / 3).clamp(5, 12);
+                if let Some(rgb) = st.outline.filter(|_| a.right - a.left >= 28) {
+                    let diameter = ((a.bottom - a.top) / 3).clamp(5, 12);
                     let right = r.right - 3;
-                    let top = a.j + (a.h - diameter) / 2;
+                    let top = (a.top + a.bottom - diameter) / 2;
                     SetDCBrushColor(dc, toolbar::EDGE);
                     Ellipse(
                         dc,
@@ -291,9 +298,9 @@ pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, p: Point) {
             10 => text("返回", "Back"),
             _ => {
                 let rgb = COLORS[i - 2];
-                let x = a.i + a.w / 2;
-                let y = a.j + a.h / 2;
-                let radius = a.w.min(a.h) * 3 / 10;
+                let x = (a.left + a.right) / 2;
+                let y = (a.top + a.bottom) / 2;
+                let radius = (a.right - a.left).min(a.bottom - a.top) * 3 / 10;
                 let ring = if rgb == st.rgb { 3 } else { 1 };
                 for (d, c) in [
                     (
@@ -337,7 +344,7 @@ pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, p: Point) {
 }
 
 #[test]
-fn text_strip_uses_full_work_width_and_shows_outline_color() {
+fn text_strip_stays_on_screen_and_shows_outline_color() {
     let mut s = unsafe { synthetic_session() };
     s.screen.i = -1920;
     s.screen.j = -96;
@@ -354,23 +361,23 @@ fn text_strip_uses_full_work_width_and_shows_outline_color() {
     e.tool = Tool::Text;
     e.style.rgb = COLORS[1];
     e.style.outline = Some(COLORS[0]);
-    let button_width = e.bar.bounds.w;
     let row = s.caption_row().unwrap();
-    assert!(row.w > button_width);
-    assert!(row.i >= s.work.i && row.i + row.w <= s.work.i + s.work.w);
-    assert!(row.j >= s.work.j && row.j + row.h <= s.work.j + s.work.h);
-    for i in 0..13 {
-        let a = cell(row, i);
-        assert_eq!(s.caption_hit((a.i + a.w / 2, a.j + a.h / 2)), Some(i));
+    assert!(row.bounds.left >= s.work.i && row.bounds.right <= s.work.i + s.work.w);
+    assert!(row.bounds.top >= s.work.j && row.bounds.bottom <= s.work.j + s.work.h);
+    for (&i, a) in slots().iter().zip(&row.cells) {
+        assert_eq!(
+            s.caption_hit(((a.left + a.right) / 2, (a.top + a.bottom) / 2)),
+            Some(i)
+        );
     }
     unsafe {
         let dest = Surface::new(s.screen.w, s.screen.h).unwrap();
-        paint(dest.dc, row, s.selection.as_ref().unwrap(), (-1, -1));
+        paint(dest.dc, &row, s.selection.as_ref().unwrap(), (-1, -1));
         GdiFlush();
-        let a = cell(row, 12);
-        let diameter = (a.h / 3).clamp(5, 12);
+        let a = row.cells[slots().iter().position(|i| *i == 12).unwrap()];
+        let diameter = ((a.bottom - a.top) / 3).clamp(5, 12);
         assert_eq!(
-            GetPixel(dest.dc, a.i + a.w - 3 - diameter / 2, a.j + a.h / 2),
+            GetPixel(dest.dc, a.right - 3 - diameter / 2, (a.top + a.bottom) / 2),
             bgr(COLORS[0])
         );
     }
@@ -438,11 +445,14 @@ pub(super) fn with_test_caption(mut s: Session) -> Session {
         let original = s.selection.as_ref().unwrap().data.clone();
         let e = s.selection.as_mut().unwrap();
         e.tool = Tool::Text;
+        DRAFT.set(Some(e.style));
         let row = s.caption_row().unwrap();
-        assert!(row.j >= 0 && row.j + row.h <= s.screen.h);
+        let draft_slots = slots();
+        DRAFT.take();
+        assert!(row.bounds.top >= 0 && row.bounds.bottom <= s.screen.h);
         let click = |i| {
-            let a = cell(row, i);
-            let p = (a.i + a.w / 2, a.j + a.h / 2);
+            let a = row.cells[draft_slots.iter().position(|&slot| slot == i).unwrap()];
+            let p = ((a.left + a.right) / 2, (a.top + a.bottom) / 2);
             assert_ne!(
                 PostMessageW(hwnd, WM_LBUTTONDOWN, 0, ((p.1 << 16) | p.0) as isize),
                 0

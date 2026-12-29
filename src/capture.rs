@@ -1,6 +1,7 @@
 //! Per-session virtual desktop snapshot. Release GDI surfaces as soon as selection ends.
 use crate::ink::{apply, crop, Mark, Style, Tool};
 use crate::language::{self, text};
+use crate::toolbar;
 mod caption_bar;
 mod editor;
 pub(crate) mod picker;
@@ -289,6 +290,17 @@ fn button_hint(hot: usize, pending: bool, translated: bool) -> &'static str {
     }
 }
 const TOOLS: [Tool; 4] = [Tool::Rect, Tool::Arrow, Tool::Pen, Tool::Mosaic];
+fn tool_button(tool: Tool) -> usize {
+    match tool {
+        Tool::Rect | Tool::Oval | Tool::Fill | Tool::Rounded | Tool::Polygon | Tool::Tint => 0,
+        Tool::Arrow | Tool::Line | Tool::DoubleArrow | Tool::ReverseArrow => 1,
+        Tool::Pen | Tool::Highlight | Tool::Eraser => 2,
+        Tool::Mosaic | Tool::Blur | Tool::Brush => 3,
+        Tool::Select => 8,
+        Tool::Text | Tool::Bubble => 11,
+        Tool::Number => 15,
+    }
+}
 const CELLS: i32 = crate::toolbar::ORDER.len() as i32;
 
 #[derive(Clone, Copy)]
@@ -584,7 +596,7 @@ impl Session {
         if let Some(row) = self.ocr_row() {
             let e = self.selection.as_mut().unwrap();
             e.ocr_open = false;
-            if let Some(action) = ocr_strip::hit(row, p) {
+            if let Some(action) = ocr_strip::hit(&row, p) {
                 return action;
             }
             if e.bar.action_at(p) == Some(7) {
@@ -733,22 +745,17 @@ impl Session {
             .map_or(-1, |i| i as i32)
     }
 
-    fn hover_strip(&self, point: Point) -> (Option<Area>, Option<usize>) {
-        if let Some(row) = self.ocr_row() {
-            return (Some(row), ocr_strip::index(row, point));
-        }
-        if let Some(row) = self.caption_row() {
-            return (Some(row), self.caption_hit(point));
-        }
-        (self.options_row(), self.options_hit(point))
-    }
-
     unsafe fn update_hover(&mut self, hwnd: HWND, point: Point) -> bool {
         let old = self.hovered();
-        let (strip, old_option) = self.hover_strip(self.pointer);
+        let strip = self
+            .ocr_row()
+            .or_else(|| self.caption_row())
+            .or_else(|| self.options_row());
+        let option_at = |(x, y)| strip.as_ref().and_then(|row| row.hit(x, y));
+        let old_option = option_at(self.pointer);
         self.pointer = point;
         let hot = self.hovered();
-        let (_, option) = self.hover_strip(point);
+        let option = option_at(point);
         if let Some(e) = self.selection.as_ref() {
             if old != hot {
                 InvalidateRect(hwnd, &e.bar.bounds.rect(), 0);
@@ -765,7 +772,7 @@ impl Session {
                 }
             }
             if let Some(row) = strip.filter(|_| old_option != option) {
-                InvalidateRect(hwnd, &row.rect(), 0);
+                InvalidateRect(hwnd, &row.bounds, 0);
             }
         }
         hot >= 0 || option.is_some()
@@ -1048,21 +1055,7 @@ impl Session {
                     let bar = e.bar;
                     let hot = self.hovered();
                     let active = if e.drawing {
-                        match e.tool {
-                            Tool::Oval
-                            | Tool::Fill
-                            | Tool::Rounded
-                            | Tool::Polygon
-                            | Tool::Tint => 0,
-                            Tool::Line | Tool::DoubleArrow | Tool::ReverseArrow => 1,
-                            Tool::Blur => 3,
-                            Tool::Brush => 3,
-                            Tool::Select => 8,
-                            Tool::Number => 15,
-                            Tool::Highlight | Tool::Eraser => 2,
-                            Tool::Text | Tool::Bubble => 11,
-                            _ => TOOLS.iter().position(|t| *t == e.tool).unwrap() as i32,
-                        }
+                        tool_button(e.tool) as i32
                     } else {
                         -1
                     };
@@ -1095,18 +1088,28 @@ impl Session {
                     } else {
                         hot
                     };
-                    if let Some(row) = self.ocr_row() {
-                        ocr_strip::paint(dc, row, self.pointer);
-                    } else if let Some(row) = self.caption_row() {
-                        caption_bar::paint(dc, row, e, self.pointer);
-                    } else if let Some(row) = self.options_row() {
-                        tool_options::paint(dc, row, e, self.pointer);
-                    }
-                    if hot >= 0
-                        && self.ocr_row().is_none()
-                        && self.caption_row().is_none()
-                        && self.options_row().is_none()
-                    {
+                    let ocr = self.ocr_row();
+                    let caption = if ocr.is_none() {
+                        self.caption_row()
+                    } else {
+                        None
+                    };
+                    let options = if ocr.is_none() && caption.is_none() {
+                        self.options_row()
+                    } else {
+                        None
+                    };
+                    if ocr.is_some() || caption.is_some() || options.is_some() {
+                        let font = toolbar::option_font(dc, bar.row_height);
+                        if let Some(row) = ocr {
+                            ocr_strip::paint(dc, &row, self.pointer);
+                        } else if let Some(row) = caption {
+                            caption_bar::paint(dc, &row, e, self.pointer);
+                        } else if let Some(row) = options {
+                            tool_options::paint(dc, &row, e, self.pointer);
+                        }
+                        toolbar::restore_option_font(dc, font);
+                    } else if hot >= 0 {
                         let hint = button_hint(
                             hot as usize,
                             e.pending.is_some(),
@@ -3160,12 +3163,11 @@ fn wrapped_capture_toolbar_hit_targets_and_options() {
             } else {
                 session.options_row()
             }
-            .unwrap();
-            assert!(options.j >= session.work.j);
-            assert!(options.j + options.h <= session.work.j + session.work.h);
-            assert!(
-                options.j + options.h <= bar.bounds.j || options.j >= bar.bounds.j + bar.bounds.h
-            );
+            .unwrap()
+            .bounds;
+            assert!(options.top >= session.work.j);
+            assert!(options.bottom <= session.work.j + session.work.h);
+            assert!(options.bottom <= bar.bounds.j || options.top >= bar.bounds.j + bar.bounds.h);
             session.paint(surface.dc);
         }
     }
@@ -3202,13 +3204,12 @@ fn wrapped_capture_reserves_an_option_row_when_space_is_split() {
                 11 => session.caption_row(),
                 _ => session.options_row(),
             }
-            .expect("the active tool needs space for its options");
-            assert!(options.h >= bar.row_height * 3 / 4);
-            assert!(options.j >= session.work.j);
-            assert!(options.j + options.h <= session.work.j + session.work.h);
-            assert!(
-                options.j + options.h <= bar.bounds.j || options.j >= bar.bounds.j + bar.bounds.h
-            );
+            .expect("the active tool needs space for its options")
+            .bounds;
+            assert!(options.bottom - options.top >= bar.row_height * 3 / 4);
+            assert!(options.top >= session.work.j);
+            assert!(options.bottom <= session.work.j + session.work.h);
+            assert!(options.bottom <= bar.bounds.j || options.top >= bar.bounds.j + bar.bounds.h);
         }
     }
 }
@@ -3482,9 +3483,9 @@ pub unsafe fn demo(file: &mut std::fs::File) {
         .enumerate()
     {
         assert!(matches!(s.down(button(7)), Action::None));
-        let p = ocr_strip::cell(s.ocr_row().unwrap(), index);
+        let p = s.ocr_row().unwrap().cells[index];
         assert_eq!(
-            std::mem::discriminant(&s.down((p.i + p.w / 2, p.j + 1))),
+            std::mem::discriminant(&s.down(((p.left + p.right) / 2, p.top + 1))),
             std::mem::discriminant(&expected)
         );
         assert!(s.ocr_row().is_none());

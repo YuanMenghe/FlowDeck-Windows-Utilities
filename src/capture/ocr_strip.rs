@@ -1,54 +1,46 @@
 use super::*;
 
 impl Session {
-    pub(super) fn ocr_row(&self) -> Option<Area> {
+    pub(super) fn ocr_row(&self) -> Option<toolbar::Options> {
         let e = self.selection.as_ref()?;
         if e.ocr_open && e.ready_for_export() {
-            self.option_strip(e)
+            self.option_strip(
+                e,
+                7,
+                &labels().map(|label| toolbar::option_width(label, e.bar.row_height)),
+                &[2],
+            )
         } else {
             None
         }
     }
 }
 
-pub(super) fn cell(row: Area, index: usize) -> Area {
-    let edges = [0, 4, 8, 11];
-    let left = row.w * edges[index] / 11;
-    let right = row.w * edges[index + 1] / 11;
-    Area {
-        i: row.i + left,
-        w: right - left,
-        ..row
-    }
+fn labels() -> [&'static str; 3] {
+    [
+        text("复制全部文字", "Copy all text"),
+        text("涂抹识别", "Brush OCR"),
+        text("更多…", "More…"),
+    ]
 }
 
-pub(super) fn index(row: Area, p: Point) -> Option<usize> {
-    (0..3).find(|&i| cell(row, i).contains(p))
-}
-
-pub(super) fn hit(row: Area, p: Point) -> Option<Action> {
-    match index(row, p)? {
+pub(super) fn hit(row: &toolbar::Options, p: Point) -> Option<Action> {
+    match row.hit(p.0, p.1)? {
         0 => Some(Action::OcrCopy),
         1 => Some(Action::OcrBrush),
         _ => Some(Action::Ocr),
     }
 }
 
-pub(super) unsafe fn paint(dc: HDC, row: Area, pointer: Point) {
+pub(super) unsafe fn paint(dc: HDC, row: &toolbar::Options, pointer: Point) {
     use crate::toolbar;
     let old_brush = SelectObject(dc, GetStockObject(DC_BRUSH));
     let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc, 0xffffff);
-    RoundRect(dc, row.i, row.j, row.i + row.w, row.j + row.h, 16, 16);
-    let labels = [
-        language::wide!("复制全部文字", "Copy all text"),
-        language::wide!("涂抹识别", "Brush OCR"),
-        language::wide!("更多…", "More…"),
-    ];
-    for (index, label) in labels.into_iter().enumerate() {
-        let area = cell(row, index);
-        let mut rect = area.rect();
-        let hot = area.contains(pointer);
+    row.paint_backgrounds(dc);
+    let current = row.hit(pointer.0, pointer.1);
+    for (index, (label, &mut_rect)) in labels().into_iter().zip(&row.cells).enumerate() {
+        let mut rect = mut_rect;
+        let hot = current == Some(index);
         SetTextColor(dc, if hot { toolbar::ACCENT } else { toolbar::INK });
         if hot {
             SetDCBrushColor(dc, toolbar::HOVER);
@@ -62,10 +54,11 @@ pub(super) unsafe fn paint(dc: HDC, row: Area, pointer: Point) {
                 12,
             );
         }
+        let label: Vec<_> = label.encode_utf16().collect();
         DrawTextW(
             dc,
-            label,
-            -1,
+            label.as_ptr(),
+            label.len() as i32,
             &mut rect,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );

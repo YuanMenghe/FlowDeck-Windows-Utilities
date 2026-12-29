@@ -565,14 +565,15 @@ unsafe fn edit_caption(
     let mut top = p.1.clamp(work.j, work.j + work.h - height);
     if inline {
         if let Some(row) = SESSION.with_borrow(|s| s.as_ref()?.caption_row()) {
-            if top < row.j + row.h && top + height > row.j {
-                let above = row.j - work.j;
-                let below = work.j + work.h - row.j - row.h;
+            let row = row.bounds;
+            if top < row.bottom && top + height > row.top {
+                let above = row.top - work.j;
+                let below = work.j + work.h - row.bottom;
                 height = height.min(above.max(below));
                 top = if above >= below {
-                    row.j - height
+                    row.top - height
                 } else {
-                    row.j + row.h
+                    row.bottom
                 };
             }
         }

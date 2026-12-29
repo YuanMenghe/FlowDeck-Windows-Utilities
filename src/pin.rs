@@ -885,6 +885,7 @@ struct Dock {
     cell: i32,
     height: i32,
     actions: &'static [usize],
+    work: RECT,
 }
 
 impl Dock {
@@ -938,6 +939,7 @@ unsafe fn dock(h: HWND, p: &Pin) -> Option<Dock> {
         cell,
         height,
         actions,
+        work: bounds,
     })
 }
 

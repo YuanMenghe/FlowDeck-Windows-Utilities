@@ -1,5 +1,215 @@
 //! Vector drawing for screenshot actions. The host owns hit testing.
-use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*};
+use windows_sys::Win32::{
+    Foundation::{POINT, RECT},
+    Graphics::Gdi::*,
+};
+
+/// Pixel geometry shared by drawing, hover, and clicks on contextual options.
+pub(crate) struct Options {
+    pub(crate) bounds: RECT,
+    pub(crate) rows: Vec<RECT>,
+    pub(crate) cells: Vec<RECT>,
+}
+
+impl Options {
+    pub(crate) fn fit(
+        work: RECT,
+        primary: RECT,
+        center: i32,
+        unit: i32,
+        below_first: bool,
+        widths: &[i32],
+        group_ends: &[usize],
+    ) -> Option<Self> {
+        let margin = (unit / 6).min((work.right - work.left - 1) / 2).max(0);
+        let left = work.left + margin;
+        let right = work.right - margin;
+        let available = right - left;
+        if widths.is_empty() || available < widths.len() as i32 {
+            return None;
+        }
+        // The capture toolbar reserves this gap when it places its controls.
+        let gap = 3;
+        let above = primary.top - gap - work.top;
+        let below = work.bottom - primary.bottom - gap;
+        let min_height = (unit * 3 / 4).max(1);
+        let total: i32 = widths.iter().sum();
+        let split = if total > available && widths.len() > 1 && above.max(below) >= min_height * 2 {
+            let row_width = |i: usize| {
+                let first: i32 = widths[..i].iter().sum();
+                first.max(total - first)
+            };
+            let best = |indices: &[usize]| {
+                indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| i > 0 && i < widths.len())
+                    .min_by_key(|&i| row_width(i))
+            };
+            best(group_ends)
+                .filter(|&i| row_width(i) <= available)
+                .or_else(|| (1..widths.len()).min_by_key(|&i| row_width(i)))
+                .unwrap()
+        } else {
+            widths.len()
+        };
+        let ranges = [0..split, split..widths.len()];
+        let count = if split < widths.len() { 2 } else { 1 };
+        let place_below =
+            below >= count * min_height && (below_first || above < count * min_height);
+        let room = if place_below { below } else { above };
+        if room < count * min_height {
+            return None;
+        }
+        let height = (unit * 7 / 8).max(min_height).min(room / count);
+        let top = if place_below {
+            primary.bottom + gap
+        } else {
+            primary.top - gap - height * count
+        };
+        let widest = ranges[..count as usize]
+            .iter()
+            .map(|range| widths[range.clone()].iter().sum::<i32>())
+            .max()?
+            .min(available);
+        let origin = (center - widest / 2).clamp(left, right - widest);
+        let bounds = RECT {
+            left: origin,
+            top,
+            right: origin + widest,
+            bottom: top + height * count,
+        };
+        let mut rows = Vec::with_capacity(count as usize);
+        let mut cells = Vec::with_capacity(widths.len());
+        for (row, range) in ranges[..count as usize].iter().enumerate() {
+            let sizes = &widths[range.clone()];
+            let wanted: i32 = sizes.iter().sum();
+            let width = wanted.min(available);
+            let left = origin + (widest - width) / 2;
+            let top = top + row as i32 * height;
+            rows.push(RECT {
+                left,
+                top,
+                right: left + width,
+                bottom: top + height,
+            });
+            let mut offset = 0;
+            for &size in sizes {
+                let start = left + width * offset / wanted;
+                offset += size;
+                cells.push(RECT {
+                    left: start,
+                    top,
+                    right: left + width * offset / wanted,
+                    bottom: top + height,
+                });
+            }
+        }
+        Some(Self {
+            bounds,
+            rows,
+            cells,
+        })
+    }
+
+    pub(crate) fn hit(&self, x: i32, y: i32) -> Option<usize> {
+        self.cells
+            .iter()
+            .position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+    }
+
+    pub(crate) unsafe fn paint_backgrounds(&self, dc: HDC) {
+        SetDCBrushColor(dc, 0xffffff);
+        for row in &self.rows {
+            let rounding = ((row.bottom - row.top) / 2).max(2);
+            RoundRect(
+                dc, row.left, row.top, row.right, row.bottom, rounding, rounding,
+            );
+        }
+    }
+}
+
+#[test]
+fn contextual_options_anchor_clamp_and_wrap() {
+    let work = RECT {
+        left: -340,
+        top: 0,
+        right: 340,
+        bottom: 260,
+    };
+    let primary = RECT {
+        left: -320,
+        top: 90,
+        right: 320,
+        bottom: 130,
+    };
+    let fit = |center| Options::fit(work, primary, center, 40, true, &[48, 48, 48], &[2]).unwrap();
+    let center = fit(38);
+    assert_eq!((center.bounds.left + center.bounds.right) / 2, 38);
+    assert_eq!(center.bounds.right - center.bounds.left, 144);
+    assert_eq!(fit(-316).bounds.left, -334);
+    assert_eq!(fit(316).bounds.right, 334);
+    let small = RECT {
+        left: -124,
+        right: 124,
+        ..work
+    };
+    let wrapped =
+        Options::fit(small, primary, 0, 40, true, &[70, 70, 70, 50, 50, 50], &[3]).unwrap();
+    assert_eq!(wrapped.rows.len(), 2);
+    assert_eq!(wrapped.cells[2].top, wrapped.rows[0].top);
+    assert_eq!(wrapped.cells[3].top, wrapped.rows[1].top);
+    assert_eq!(
+        wrapped.hit(wrapped.cells[5].left + 1, wrapped.cells[5].top + 1),
+        Some(5)
+    );
+    assert_eq!(
+        wrapped.hit(wrapped.bounds.left, wrapped.rows[1].top + 1),
+        None
+    );
+}
+
+pub(crate) fn option_width(label: &str, unit: i32) -> i32 {
+    let units = label
+        .chars()
+        .map(|ch| if ch.is_ascii() { 5 } else { 9 })
+        .sum::<i32>();
+    ((units + 8).max(17) * unit / 24).max(1)
+}
+
+pub(crate) unsafe fn option_font(dc: HDC, unit: i32) -> (HFONT, HGDIOBJ) {
+    let font = CreateFontW(
+        -(unit * 2 / 5).max(1),
+        0,
+        0,
+        0,
+        500,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        windows_sys::w!("Microsoft YaHei UI"),
+    );
+    let previous = if font.is_null() {
+        std::ptr::null_mut()
+    } else {
+        SelectObject(dc, font)
+    };
+    (font, previous)
+}
+
+pub(crate) unsafe fn restore_option_font(dc: HDC, (font, previous): (HFONT, HGDIOBJ)) {
+    if !previous.is_null() {
+        SelectObject(dc, previous);
+    }
+    if !font.is_null() {
+        DeleteObject(font);
+    }
+}
 
 // Action IDs follow their glyphs. Keep the four session controls adjacent.
 pub const ORDER: [usize; 19] = [

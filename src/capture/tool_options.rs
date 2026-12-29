@@ -108,11 +108,16 @@ fn restyle_overlapping_marks() {
         let row = controls(e);
         assert!(row.contains(&Dashed) && row.contains(&Width) && !row.contains(&Solid));
         let strip = s.options_row().unwrap();
-        let (i, (_, a)) = cells(strip, &row)
+        let (i, (_, a)) = row
+            .iter()
+            .copied()
+            .zip(&strip.cells)
             .enumerate()
             .find(|(_, (c, _))| *c == Color(caption_bar::COLORS[1]))
             .unwrap();
-        assert!(matches!(s.down((a.i+3,a.j+3)),Action::ToolOption(n) if n==i));
+        assert!(
+            matches!(s.down(((a.left+a.right)/2,(a.top+a.bottom)/2)),Action::ToolOption(n) if n==i)
+        );
         SESSION.replace(Some(s));
         control(null_mut(), i);
         let mut s = SESSION.take().unwrap();
@@ -190,11 +195,14 @@ fn contextual_rows_and_history() {
         s.down(button(0));
         let row = s.options_row().unwrap();
         let choices = controls(s.selection.as_ref().unwrap());
-        let (index, (_, cell)) = cells(row, &choices)
+        let (index, (_, cell)) = choices
+            .iter()
+            .copied()
+            .zip(&row.cells)
             .enumerate()
             .find(|(_, (c, _))| *c == Control::Solid)
             .unwrap();
-        let pos = (cell.i + cell.w / 2, row.j + 9);
+        let pos = ((cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2);
         assert!(matches!(s.down(pos), Action::ToolOption(i) if i==index));
         SESSION.replace(Some(s));
         control(null_mut(), index);
@@ -428,36 +436,8 @@ fn controls(e: &Selection) -> Vec<Control> {
     row
 }
 
-fn cells(row: Area, controls: &[Control]) -> impl Iterator<Item = (Control, Area)> + '_ {
-    let weight = |c: &Control| match c {
-        Control::Color(_) => 2,
-        Control::Mode(
-            Tool::Rect | Tool::Oval | Tool::Rounded | Tool::Arrow | Tool::Line | Tool::DoubleArrow,
-        )
-        | Control::Lower
-        | Control::Higher => 3,
-        Control::Width | Control::Continuous | Control::Dashed => 4,
-        Control::Opacity | Control::Delete | Control::Brush | Control::Block => 8,
-        _ => 6,
-    };
-    let total = controls.iter().map(weight).sum::<i32>();
-    let mut x = 0;
-    controls.iter().map(move |&control| {
-        let left = row.i + row.w * x / total;
-        x += weight(&control);
-        (
-            control,
-            Area {
-                i: left,
-                w: row.i + row.w * x / total - left,
-                ..row
-            },
-        )
-    })
-}
-
 impl Session {
-    pub(super) fn options_row(&self) -> Option<Area> {
+    pub(super) fn options_row(&self) -> Option<toolbar::Options> {
         let e = self.selection.as_ref()?;
         if !e.drawing
             || matches!(e.tool, Tool::Text | Tool::Bubble)
@@ -467,19 +447,45 @@ impl Session {
         {
             return None;
         }
-        self.option_strip(e)
+        let controls = controls(e);
+        let widths: Vec<_> = controls.iter().map(|c| c.width(e)).collect();
+        let groups: Vec<_> = controls
+            .windows(2)
+            .enumerate()
+            .filter_map(|(i, pair)| (pair[0].group() != pair[1].group()).then_some(i + 1))
+            .collect();
+        self.option_strip(e, tool_button(e.tool), &widths, &groups)
     }
 
     pub(super) fn options_hit(&self, p: Point) -> Option<usize> {
-        let row = self.options_row()?;
-        if !row.contains(p) {
-            return None;
-        }
-        cells(row, &controls(self.selection.as_ref()?)).position(|(_, r)| r.contains(p))
+        self.options_row()?.hit(p.0, p.1)
     }
 }
 
 impl Control {
+    fn width(self, e: &Selection) -> i32 {
+        let unit = e.bar.row_height;
+        let sample = match self {
+            Self::Color(_) => return (unit * 17 / 24).max(1),
+            Self::Counter => "9999…",
+            Self::Width => "12 ▾",
+            Self::Opacity => text("不透明度 80% ▾", "Opacity 80% ▾"),
+            Self::Block => text("块大小 32 ▾", "Block 32 ▾"),
+            Self::Brush => text("笔径 96 ▾", "Brush 96 ▾"),
+            _ => return toolbar::option_width(&self.label(e), unit),
+        };
+        toolbar::option_width(sample, unit)
+    }
+
+    fn group(self) -> u8 {
+        match self {
+            Self::Mode(_) => 0,
+            Self::Color(_) => 2,
+            Self::Delete | Self::Clear => 3,
+            _ => 1,
+        }
+    }
+
     fn active(self, e: &Selection) -> bool {
         use Control::*;
         let tool = target(e);
@@ -547,18 +553,18 @@ impl Control {
     }
 }
 
-pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, pointer: Point) {
+pub(super) unsafe fn paint(dc: HDC, row: &toolbar::Options, e: &Selection, pointer: Point) {
     use crate::toolbar;
     let brush = GetStockObject(DC_BRUSH);
     let old = SelectObject(dc, brush);
     let pen = SelectObject(dc, GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc, 0xffffff);
-    RoundRect(dc, row.i, row.j, row.i + row.w, row.j + row.h, 16, 16);
-    for (control, a) in cells(row, &controls(e)) {
-        let mut r = a.rect();
+    row.paint_backgrounds(dc);
+    let hot = row.hit(pointer.0, pointer.1);
+    for (index, (control, &a)) in controls(e).into_iter().zip(&row.cells).enumerate() {
+        let mut r = a;
         let enabled = control.enabled(e);
         let selected = control.active(e);
-        if selected || (enabled && a.contains(pointer)) {
+        if selected || (enabled && hot == Some(index)) {
             SetDCBrushColor(
                 dc,
                 if selected {
@@ -570,8 +576,8 @@ pub(super) unsafe fn paint(dc: HDC, row: Area, e: &Selection, pointer: Point) {
             RoundRect(dc, r.left + 1, r.top + 3, r.right - 1, r.bottom - 3, 12, 12);
         }
         if let Control::Color(rgb) = control {
-            let (x, y) = (a.i + a.w / 2, a.j + a.h / 2);
-            let radius = a.w.min(a.h) * 3 / 10;
+            let (x, y) = ((a.left + a.right) / 2, (a.top + a.bottom) / 2);
+            let radius = (a.right - a.left).min(a.bottom - a.top) * 3 / 10;
             let ring = if rgb == e.style.rgb { 3 } else { 1 };
             for (d, color) in [
                 (
@@ -633,9 +639,9 @@ pub(super) unsafe fn control(hwnd: HWND, i: usize) {
         let Some((anchor, work, label)) = SESSION.with_borrow(|s| {
             let session = s.as_ref()?;
             let e = session.selection.as_ref()?;
-            let (_, area) = cells(session.options_row()?, &controls(e)).nth(i)?;
+            let area = *session.options_row()?.cells.get(i)?;
             Some((
-                (area.i, area.j + area.h + 3),
+                (area.left, area.bottom + 3),
                 session.work.rect(),
                 number_label(e),
             ))

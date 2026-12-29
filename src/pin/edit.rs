@@ -220,25 +220,82 @@ fn strip(draft: &Draft) -> Vec<(i32, &'static str, bool)> {
     options
 }
 
-fn option_cells<'a>(
+fn option_layout(
     bar: Dock,
-    options: &'a [(i32, &'static str, bool)],
-) -> impl Iterator<Item = RECT> + 'a {
-    let width = bar.cell * bar.actions.len() as i32;
-    let top = bar.y - bar.height - 3;
-    let weight = |option: &(i32, &str, bool)| 1 + option.1.chars().count() as i32;
-    let total = options.iter().map(weight).sum::<i32>();
-    let mut offset = 0;
-    options.iter().map(move |option| {
-        let left = bar.x + width * offset / total;
-        offset += weight(option);
-        RECT {
-            left,
-            right: bar.x + width * offset / total,
-            top,
-            bottom: top + bar.height,
-        }
-    })
+    tool: Tool,
+    options: &[(i32, &'static str, bool)],
+) -> Option<crate::toolbar::Options> {
+    let slot = bar
+        .actions
+        .iter()
+        .position(|&id| id as i32 == family(tool))?;
+    let primary = RECT {
+        left: bar.x,
+        top: bar.y,
+        right: bar.x + bar.cell * bar.actions.len() as i32,
+        bottom: bar.y + bar.height,
+    };
+    let widths: Vec<_> = options
+        .iter()
+        .map(|(_, label, _)| crate::toolbar::option_width(label, bar.height))
+        .collect();
+    let group = |id| match id {
+        TOOL_START..=49 => 0,
+        OUTLINE..=DASHED => 1,
+        60..=74 => 2,
+        _ => 3,
+    };
+    let groups: Vec<_> = options
+        .windows(2)
+        .enumerate()
+        .filter_map(|(i, pair)| (group(pair[0].0) != group(pair[1].0)).then_some(i + 1))
+        .collect();
+    crate::toolbar::Options::fit(
+        bar.work,
+        primary,
+        bar.x + slot as i32 * bar.cell + bar.cell / 2,
+        bar.height,
+        false,
+        &widths,
+        &groups,
+    )
+}
+
+#[test]
+fn pin_options_follow_the_active_tool() {
+    let bar = Dock {
+        x: 150,
+        y: 200,
+        cell: 30,
+        height: 30,
+        actions: &crate::toolbar::PIN_EDIT_ORDER,
+        work: RECT {
+            left: 0,
+            top: 0,
+            right: 690,
+            bottom: 260,
+        },
+    };
+    let mut draft = Draft {
+        tool: Tool::Arrow,
+        style: Style::default(),
+        pixels: vec![],
+        marks: vec![],
+        redo: vec![],
+        stroke: None,
+        typing: false,
+    };
+    let options = strip(&draft);
+    let arrows = option_layout(bar, draft.tool, &options).unwrap();
+    assert_eq!((arrows.bounds.left + arrows.bounds.right) / 2, 195);
+    let double = arrows.cells[1];
+    assert_eq!(arrows.hit(double.left + 1, double.top + 1), Some(1));
+    assert_eq!(options[1].0, tool_command(Tool::DoubleArrow));
+    draft.tool = Tool::Mosaic;
+    let mosaic = option_layout(bar, draft.tool, &strip(&draft)).unwrap();
+    assert_eq!((mosaic.bounds.left + mosaic.bounds.right) / 2, 255);
+    assert!(mosaic.bounds.right - mosaic.bounds.left < arrows.bounds.right - arrows.bounds.left);
+    assert!(mosaic.bounds.bottom < bar.y);
 }
 
 pub(super) unsafe fn paint_dock(h: HWND, p: &Pin, dc: HDC, bar: Dock) {
@@ -274,45 +331,32 @@ pub(super) unsafe fn paint_dock(h: HWND, p: &Pin, dc: HDC, bar: Dock) {
     );
     let Some(draft) = draft else { return };
     let options = strip(draft);
-    if options.is_empty() {
+    let Some(layout) = option_layout(bar, draft.tool, &options) else {
         return;
-    }
+    };
     let saved = SaveDC(dc);
     if saved == 0 {
         return;
     }
     SelectObject(dc, GetStockObject(DC_BRUSH));
-    SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCPenColor(dc, crate::toolbar::EDGE);
+    SelectObject(dc, GetStockObject(NULL_PEN));
     SetBkMode(dc, TRANSPARENT as i32);
-    let font = CreateFontW(
-        -bar.height * 11 / 25,
-        0,
-        0,
-        0,
-        400,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        5,
-        0,
-        w!("Microsoft YaHei UI"),
-    );
-    if !font.is_null() {
-        SelectObject(dc, font);
-    }
-    for ((_, label, checked), mut area) in options.iter().zip(option_cells(bar, &options)) {
-        SetDCBrushColor(
-            dc,
-            if *checked {
-                crate::toolbar::SELECTED
-            } else {
-                0xffffff
-            },
-        );
+    let font = crate::toolbar::option_font(dc, bar.height);
+    layout.paint_backgrounds(dc);
+    for ((_, label, checked), &area) in options.iter().zip(&layout.cells) {
+        let mut area = area;
+        if *checked {
+            SetDCBrushColor(dc, crate::toolbar::SELECTED);
+            RoundRect(
+                dc,
+                area.left + 1,
+                area.top + 2,
+                area.right - 1,
+                area.bottom - 2,
+                8,
+                8,
+            );
+        }
         SetTextColor(
             dc,
             if *checked {
@@ -321,7 +365,6 @@ pub(super) unsafe fn paint_dock(h: HWND, p: &Pin, dc: HDC, bar: Dock) {
                 crate::toolbar::INK
             },
         );
-        RoundRect(dc, area.left, area.top, area.right, area.bottom, 7, 7);
         let label: Vec<_> = label.encode_utf16().collect();
         DrawTextW(
             dc,
@@ -331,10 +374,8 @@ pub(super) unsafe fn paint_dock(h: HWND, p: &Pin, dc: HDC, bar: Dock) {
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
     }
+    crate::toolbar::restore_option_font(dc, font);
     RestoreDC(dc, saved);
-    if !font.is_null() {
-        DeleteObject(font);
-    }
 }
 
 unsafe fn dock_command(h: HWND, p: &Pin, bar: Dock, x: i32, y: i32) -> bool {
@@ -349,13 +390,14 @@ unsafe fn dock_command(h: HWND, p: &Pin, bar: Dock, x: i32, y: i32) -> bool {
         }
         return true;
     }
-    let options = p.draft.borrow().as_ref().map(strip).unwrap_or_default();
-    if let Some((id, _, _)) = options
-        .iter()
-        .zip(option_cells(bar, &options))
-        .find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-        .map(|(opt, _)| *opt)
-    {
+    let id = (|| {
+        let state = p.draft.borrow();
+        let draft = state.as_ref()?;
+        let options = strip(draft);
+        let index = option_layout(bar, draft.tool, &options)?.hit(x, y)?;
+        Some(options[index].0)
+    })();
+    if let Some(id) = id {
         let id = if id == 125 { menu(h, p) } else { id };
         if id != 0 && IsWindow(h) != 0 {
             command(h, p, id);
