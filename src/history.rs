@@ -874,6 +874,7 @@ pub(super) unsafe fn open_saved(h: HWND, focus: HWND, range: Option<suggest::tex
     SetFocus(search::edit());
 }
 pub fn hide() {
+    gif_stop();
     PASTE_FOCUS.set(null_mut());
     PASTE_RANGE.set(None);
     unsafe {
@@ -1196,6 +1197,29 @@ fn cold_preview_worker_skips_stale_selection_and_closed_history() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+thread_local! {
+    static GIF:std::cell::RefCell<Option<(u64,crate::gif_clip::Player)>>=const{std::cell::RefCell::new(None)};
+}
+fn gif_stop() {
+    if GIF.take().is_some() && !WIN.get().is_null() {
+        unsafe {
+            KillTimer(WIN.get(), crate::gif_clip::PLAY);
+        }
+    }
+}
+fn gif_preview(db: &Store, id: u64) -> Option<Image> {
+    GIF.with_borrow_mut(|slot| {
+        if slot.as_ref().map(|(key, _)| *key) != Some(id) {
+            let p = crate::gif_clip::Player::new(db.gif(id).ok()??, true).ok()?;
+            unsafe {
+                SetTimer(WIN.get(), crate::gif_clip::PLAY, p.delay, None);
+            }
+            *slot = Some((id, p));
+        }
+        let p = &slot.as_ref()?.1;
+        Some(thumbnail(p.width, p.height, &p.pixels))
+    })
+}
 pub fn sync(ui: &Panel) {
     ui.set_editing_history(draft::active());
     if !active() {
@@ -1222,10 +1246,14 @@ pub fn sync(ui: &Panel) {
         let mut preview_picture = false;
         let hover_index = d.hover_index();
         let preview_id = d.preview_id();
+        if GIF.with_borrow(|s| s.as_ref().is_some_and(|(id, _)| Some(*id) != preview_id)) {
+            gif_stop()
+        }
         if let Some(db) = &d.db {
             for &id in d.ids.iter().skip(page * ROWS_PER_PAGE).take(ROWS_PER_PAGE) {
                 if let Some(e) = db.entries.iter().find(|e| e.id == id) {
                     let caption = match e.dims {
+                        Some(_) if db.is_gif(id) => e.summary.clone(),
                         Some((w, h)) if language::english() => format!("Image {w} × {h}"),
                         _ => e.summary.split_whitespace().collect::<Vec<_>>().join(" "),
                     };
@@ -1255,16 +1283,24 @@ pub fn sync(ui: &Panel) {
                             }
                         } else {
                             preview_picture = true;
-                            match visible_preview(db, id, d.failed_preview.as_ref()) {
-                                Ok(Some(Content::Image {
-                                    width,
-                                    height,
-                                    bgra,
-                                })) => {
-                                    preview = thumbnail(width, height, &bgra);
+                            if db.is_gif(id) {
+                                if let Some(frame) = gif_preview(db, id) {
+                                    preview = frame
+                                } else {
+                                    preview_status = Some("GIF 读取失败")
                                 }
-                                Ok(None) => preview_status = Some("正在读取图片预览…"),
-                                _ => preview_status = Some("图片读取失败"),
+                            } else {
+                                match visible_preview(db, id, d.failed_preview.as_ref()) {
+                                    Ok(Some(Content::Image {
+                                        width,
+                                        height,
+                                        bgra,
+                                    })) => {
+                                        preview = thumbnail(width, height, &bgra);
+                                    }
+                                    Ok(None) => preview_status = Some("正在读取图片预览…"),
+                                    _ => preview_status = Some("图片读取失败"),
+                                }
                             }
                         }
                     }
@@ -1333,7 +1369,47 @@ pub unsafe fn record_own(h: HWND, c: Content) {
         });
     }
 }
+pub unsafe fn copy_gif(h: HWND, bytes: &[u8]) -> Result<(), &'static str> {
+    crate::gif_clip::publish(h, bytes, || true)?;
+    OWN.set(GetClipboardSequenceNumber());
+    let mut status = "GIF 已复制";
+    if STATE.with_borrow(|s| s.clip) {
+        update(h, |d| {
+            if d.db.as_mut().is_some_and(|db| db.insert_gif(bytes).is_ok()) {
+                d.rebuild(None);
+            } else {
+                status = "已复制，GIF 历史写入失败";
+            }
+            d.status = status;
+        });
+    }
+    crate::resident::paste_notice(h, status);
+    Ok(())
+}
 pub unsafe fn timer(h: HWND, n: usize) -> bool {
+    if n == crate::gif_clip::CLEAN {
+        crate::gif_clip::sweep(h);
+        return true;
+    }
+    if n == crate::gif_clip::PLAY {
+        KillTimer(h, n);
+        if active()
+            && GIF.with_borrow_mut(|slot| {
+                let Some((_, p)) = slot else { return false };
+                if p.advance().is_err() {
+                    return false;
+                }
+                SetTimer(h, n, p.delay, None);
+                true
+            })
+        {
+            DATA.with_borrow_mut(|d| d.dirty = true);
+            InvalidateRect(h, null(), 0);
+        } else {
+            gif_stop()
+        }
+        return true;
+    }
     if rich_editor::timer(h, n) {
         return true;
     }
@@ -1465,6 +1541,26 @@ unsafe fn paste(h: HWND) {
 }
 unsafe fn paste_mode(h: HWND, plain: bool) {
     let before = GetClipboardSequenceNumber();
+    if !plain {
+        if let Some(result) = DATA.with_borrow(|d| {
+            let db = d.db.as_ref()?;
+            let id = d.id()?;
+            db.is_gif(id).then(|| db.gif(id))
+        }) {
+            match result {
+                Ok(Some(bytes)) => paste_origin_inner(
+                    h,
+                    Content::Text(String::new()),
+                    &Default::default(),
+                    before,
+                    None,
+                    Some(&bytes),
+                ),
+                _ => update(h, |d| d.status = "GIF 读取失败"),
+            }
+            return;
+        }
+    }
     match DATA.with_borrow(|d| d.paste_selection(plain)) {
         Ok((item, formats)) => {
             if plain {
@@ -1600,6 +1696,16 @@ unsafe fn paste_to_origin(
     before: u32,
     editor_private: Option<bool>,
 ) {
+    paste_origin_inner(h, item, formats, before, editor_private, None)
+}
+unsafe fn paste_origin_inner(
+    h: HWND,
+    item: Content,
+    formats: &crate::store::rich::Formats,
+    before: u32,
+    editor_private: Option<bool>,
+    gif: Option<&[u8]>,
+) {
     let from_editor = editor_private.is_some();
     #[cfg(test)]
     if crate::panel_fixture::PASTE_PROBE.with_borrow(|v| v.is_some()) {
@@ -1627,7 +1733,9 @@ unsafe fn paste_to_origin(
             && (from_editor || GetForegroundWindow() == h)
             && before == GetClipboardSequenceNumber()
     };
-    let write = if editor_private == Some(true) {
+    let write = if let Some(bytes) = gif {
+        crate::gif_clip::publish(h, bytes, current)
+    } else if editor_private == Some(true) {
         clipio::write_private_paste(h, &item, formats, current)
     } else {
         clipio::write_paste(
@@ -1668,7 +1776,11 @@ unsafe fn paste_to_origin(
                 && focus_of(target) == field
                 && ours()
         };
-        let sent = match native_edit(field) {
+        let sent = match if gif.is_some() {
+            Some(false)
+        } else {
+            native_edit(field)
+        } {
             Some(true) => {
                 SetForegroundWindow(target);
                 let formatted = !formats.html.is_empty() || !formats.rtf.is_empty();

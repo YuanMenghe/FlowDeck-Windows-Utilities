@@ -773,6 +773,39 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             }
             0
         }
+        WM_COMMAND if w == 7 => {
+            if CAP.with_borrow(|c| c.as_ref().is_some_and(|s| s.bar == h && s.movie.is_some())) {
+                if let Some(s) = detach() {
+                    let owner = s.owner;
+                    match s
+                        .movie
+                        .unwrap()
+                        .finish(s.start.elapsed().as_millis() as u64)
+                    {
+                        Ok(bytes) => {
+                            if crate::history::copy_gif(owner, &bytes).is_err() {
+                                if MessageBoxW(
+                                    owner,
+                                    crate::language::wide!(
+                                        "复制失败，是否改为保存 GIF？",
+                                        "Copy failed. Save the GIF instead?"
+                                    ),
+                                    w!("FlowDeck"),
+                                    MB_YESNO | MB_ICONWARNING,
+                                ) == IDYES
+                                {
+                                    if let Err(error) = save_gif(owner, &bytes) {
+                                        alert(owner, error)
+                                    }
+                                }
+                            }
+                        }
+                        Err(msg) => alert(owner, msg),
+                    }
+                }
+            }
+            0
+        }
         WM_COMMAND if w & 0xffff == 4 => {
             pin_stitched(h);
             0
@@ -977,7 +1010,10 @@ crate::language::wide!("自动向下滚动长截图？\n是：向选区中心的
         w: bw,
         h: bh,
     } = plan.bounds;
-    let [status, save, exit, action, halo, trail] = plan.controls;
+    let [status, mut save, mut exit, mut action, mut halo, mut trail, mut copy] = plan.controls;
+    if gif {
+        (copy, save, exit, action, halo, trail) = (save, exit, action, halo, trail, copy);
+    }
     let bar = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
         class,
@@ -1034,10 +1070,12 @@ crate::language::wide!("自动向下滚动长截图？\n是：向选区中心的
     let stop = CreateWindowExW(
         0,
         w!("BUTTON"),
-        if stop_key {
+        if gif && stop_key {
+            crate::language::wide!("保存 F8", "Save F8")
+        } else if stop_key {
             crate::language::wide!("结束保存 F8", "Save F8")
         } else {
-            crate::language::wide!("结束保存", "Stop and save")
+            crate::language::wide!("保存", "Save")
         },
         WS_CHILD | WS_VISIBLE,
         save.x,
@@ -1087,6 +1125,7 @@ crate::language::wide!("自动向下滚动长截图？\n是：向选区中心的
     );
     if gif {
         for (id, title, cell) in [
+            (7usize, crate::language::wide!("结束复制", "Copy GIF"), copy),
             (5usize, crate::language::wide!("高亮 关", "Halo off"), halo),
             (6, crate::language::wide!("轨迹 关", "Trail off"), trail),
         ] {
@@ -1131,6 +1170,7 @@ crate::language::wide!("自动向下滚动长截图？\n是：向选区中心的
             extra,
             GetDlgItem(bar, 5),
             GetDlgItem(bar, 6),
+            GetDlgItem(bar, 7),
         ] {
             if !child.is_null() {
                 SendMessageW(child, WM_SETFONT, font.0 as usize, 0);

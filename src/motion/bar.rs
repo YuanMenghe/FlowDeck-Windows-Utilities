@@ -2,7 +2,7 @@ use super::{Region, RECT};
 
 pub(super) struct Layout {
     pub bounds: Region,
-    pub controls: [Region; 6],
+    pub controls: [Region; 7],
     pub font: i32,
 }
 
@@ -30,11 +30,11 @@ pub(super) fn layout(work: RECT, r: Region, gif: bool, dpi: u32) -> Option<Layou
                 y: 0,
                 w: 0,
                 h: 0,
-            }; 6];
+            }; 7];
             let (mut x, mut y, mut w) = (pad, pad, 0);
-            for (i, n) in [166, 112, 90, 76, 84, 84]
+            for (i, n) in [166, 112, 90, 76, 84, 84, 78]
                 .into_iter()
-                .take(if gif { 6 } else { 4 })
+                .take(if gif { 7 } else { 4 })
                 .enumerate()
             {
                 if x > pad && x + px(n) + pad + 2 > limit {
@@ -114,7 +114,7 @@ mod tests {
                             && b.y >= -160
                             && b.y + b.h <= 800
                     );
-                    for (i, c) in p.controls.iter().take(if gif { 6 } else { 4 }).enumerate() {
+                    for (i, c) in p.controls.iter().take(if gif { 7 } else { 4 }).enumerate() {
                         assert!(
                             c.x > 0
                                 && c.y > 0

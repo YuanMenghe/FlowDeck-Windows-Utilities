@@ -821,6 +821,51 @@ unsafe fn prepare(
     Ok(blocks)
 }
 
+fn gif_drop(path: &std::path::Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut b = vec![0; 20];
+    b[0] = 20;
+    b[16] = 1;
+    b.extend(
+        path.as_os_str()
+            .encode_wide()
+            .chain([0, 0])
+            .flat_map(u16::to_le_bytes),
+    );
+    b
+}
+pub unsafe fn write_gif(
+    owner: HWND,
+    path: &std::path::Path,
+    data: &[u8],
+    current: impl FnOnce() -> bool,
+) -> ClipResult<()> {
+    let mut blocks = vec![(15, Block::new(&gif_drop(path), 0)?)];
+    push_optional(&mut blocks, w!("image/gif"), data, 0);
+    commit(owner, blocks, current, false)
+}
+pub unsafe fn drop_paths(owner: HWND) -> ClipResult<Vec<String>> {
+    let _open = Open::acquire(owner)?;
+    if IsClipboardFormatAvailable(15) == 0 {
+        return Ok(vec![]);
+    }
+    with_bytes(15, 1 << 20, |b| {
+        if b.len() < 20 || b[16] != 1 {
+            return Err("未知文件格式");
+        }
+        let pos = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
+        let raw = b.get(pos..).ok_or("未知文件格式")?;
+        let wide: Vec<_> = raw
+            .chunks_exact(2)
+            .map(|v| u16::from_le_bytes([v[0], v[1]]))
+            .collect();
+        Ok(wide
+            .split(|&c| c == 0)
+            .take_while(|v| !v.is_empty())
+            .map(String::from_utf16_lossy)
+            .collect())
+    })
+}
 unsafe fn push_optional(
     blocks: &mut Vec<(u32, Block)>,
     name: *const u16,

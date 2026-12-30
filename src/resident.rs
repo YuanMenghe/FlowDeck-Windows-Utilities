@@ -272,6 +272,7 @@ pub unsafe fn history_popup(h: HWND, tray_click: bool) {
     InvalidateRect(h, null(), 0);
 }
 pub unsafe fn start(h: HWND) {
+    crate::gif_clip::sweep(h);
     RESTART.set(RegisterWindowMessageW(windows_sys::w!("TaskbarCreated")));
     if history::prepare(h) {
         click(h, 41)

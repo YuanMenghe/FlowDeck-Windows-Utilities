@@ -702,6 +702,9 @@ impl Store {
         Ok(small)
     }
     pub fn read_full(&self, id: u64) -> io::Result<(Content, Formats)> {
+        if let Some(bytes) = self.gif(id)? {
+            return Ok((crate::gif_clip::first(bytes)?, Formats::default()));
+        }
         let entry = self
             .entries
             .iter()
@@ -764,6 +767,75 @@ impl Store {
     }
     pub fn insert(&mut self, content: Content) -> io::Result<()> {
         self.insert_full(content, Formats::default(), false)
+    }
+    // One encrypted blob per animation, using the same commit, pin and eviction
+    // paths as all other history items. No persistent plaintext or sidecar.
+    pub fn is_gif(&self, id: u64) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.id == id && e.dims.is_some() && e.summary.starts_with("GIF "))
+    }
+    pub fn gif(&self, id: u64) -> io::Result<Option<Vec<u8>>> {
+        if !self.is_gif(id) {
+            return Ok(None);
+        }
+        let blob = decrypt(&item(&self.dir, id), crate::gif_clip::MAX + 8)?;
+        let mut r = blob.bytes();
+        if u64::from_le_bytes(take(&mut r)?) != id || !r.starts_with(b"GIF89a") {
+            return Err(invalid());
+        }
+        Ok(Some(r.to_vec()))
+    }
+    pub fn insert_gif(&mut self, data: &[u8]) -> io::Result<()> {
+        if data.len() > crate::gif_clip::MAX || !data.starts_with(b"GIF89a") {
+            return Err(invalid());
+        }
+        let mut header = &data[6..];
+        let w = u16::from_le_bytes(take(&mut header)?) as u32;
+        let h = u16::from_le_bytes(take(&mut header)?) as u32;
+        pixels(w, h)?;
+        let mut hash = DefaultHasher::new();
+        hash.write(data);
+        let fingerprint = hash.finish();
+        let mut entries = self.entries.clone();
+        for i in 0..entries.len() {
+            let e = &entries[i];
+            if e.fingerprint == fingerprint && self.gif(e.id)?.as_deref() == Some(data) {
+                if e.pinned {
+                    return Ok(());
+                }
+                let e = entries.remove(i);
+                return self.promote(entries, e, self.next);
+            }
+        }
+        let id = self.next;
+        let next = id.checked_add(1).ok_or_else(invalid)?;
+        let path = item(&self.dir, id);
+        if path.try_exists()? {
+            return Err(invalid());
+        }
+        let mut payload = Vec::with_capacity(data.len() + 8);
+        payload.extend(id.to_le_bytes());
+        payload.extend(data);
+        save(&path, &payload)?;
+        let result = self.promote(
+            entries,
+            Entry {
+                saved_at: 0,
+                disk: 0,
+                id,
+                summary: format!("GIF {w} × {h}"),
+                dims: Some((w, h)),
+                pinned: false,
+                truncated: false,
+                fingerprint,
+            },
+            next,
+        );
+        if result.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        result
     }
     pub fn insert_full(
         &mut self,

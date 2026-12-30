@@ -17,6 +17,7 @@ mod auto_pin;
 mod capture;
 mod deskpin;
 mod export;
+mod gif_clip;
 mod hotkeys;
 mod ink;
 mod language;
