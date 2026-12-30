@@ -301,6 +301,14 @@ unsafe fn check_hook(h: HWND) {
         middle(h, 20, 30);
         click(h, 30);
         assert!(!STATE.with_borrow(middle_enabled));
+        STATE.with_borrow_mut(|s| {
+            let hook = s.hook;
+            for x in 0..5 {
+                check_mouse(s, (x, 0), false);
+            }
+            assert_eq!(s.hook, hook);
+            assert!(!middle_enabled(s));
+        });
         assert!(STATE.with_borrow(|s| !s.hook.is_null()));
         mouse(0, WM_MBUTTONDOWN as usize, ptr);
         assert!(!DOWN.get());
@@ -325,6 +333,25 @@ unsafe fn check_hook(h: HWND) {
     assert_ne!(STATE.with_borrow(|s| UnhookWindowsHookEx(s.hook)), 0);
     click(h, 30);
     assert!(STATE.with_borrow(middle_enabled));
+    STATE.with_borrow_mut(|s| {
+        let stale = s.hook;
+        assert_ne!(UnhookWindowsHookEx(stale), 0);
+        for x in 0..4 {
+            check_mouse(s, (x, 0), true);
+        }
+        assert_eq!(s.hook, stale);
+        for x in 4..7 {
+            check_mouse(s, (x, 0), false);
+        }
+        assert_ne!(
+            UnhookWindowsHookEx(s.hook),
+            0,
+            "self-check did not restore the hook"
+        );
+        s.hook = null_mut();
+        toggle_middle(s);
+        assert!(middle_enabled(s));
+    });
     // A direct callback cannot establish that Windows has a live hook.
     // Removing the replacement must actually succeed.
     STATE.with_borrow_mut(|s| {

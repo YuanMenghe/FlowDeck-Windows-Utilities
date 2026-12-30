@@ -278,6 +278,7 @@ pub unsafe fn start(h: HWND) {
         click(h, 41)
     }
     click(h, 30);
+    SetTimer(h, MOUSE_CHECK, 5000, None);
     hotkeys::start(h);
     auto_pin::resume();
     if STATE.with_borrow(|s| s.hook.is_null() || !s.clip) {

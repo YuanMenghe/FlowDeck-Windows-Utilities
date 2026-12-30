@@ -115,11 +115,13 @@ const TRAY: u32 = WM_APP + 2;
 const OUTSIDE_CLICK: u32 = WM_APP + 3;
 const NIN_KEYSELECT: u32 = NIN_SELECT + 1;
 const RESTORE_IMAGE: u32 = WM_APP + 29;
+const MOUSE_CHECK: usize = 0x4d43;
 thread_local! {
  static WIN:Cell<HWND>=const{Cell::new(null_mut())};
  static CAPTURE_TIMER:Cell<usize>=const{Cell::new(0)};
  static DOWN:Cell<bool>=const{Cell::new(false)};
  static MIDDLE_PAUSED:Cell<bool>=const{Cell::new(false)};
+ static MOUSE_SEEN:Cell<bool>=const{Cell::new(false)};
  static PANEL_OPENING:Cell<usize>=const{Cell::new(0)};
  static WHEEL_REMAINDER:Cell<i32>=const{Cell::new(0)};
  static HISTORY_DOUBLE:Cell<bool>=const{Cell::new(false)};
@@ -131,6 +133,7 @@ struct State {
     page: usize,
     hover: i32,
     hook: HHOOK,
+    mouse_health: MouseHealth,
     clip: bool,
     count: u32,
     target: HWND,
@@ -166,6 +169,68 @@ fn main() {
     unsafe { start() }
 }
 
+#[derive(Default)]
+struct MouseHealth {
+    point: Option<(i32, i32)>,
+    missed: bool,
+    cooldown: u8,
+}
+impl MouseHealth {
+    fn due(&mut self, point: (i32, i32), seen: bool, missing: bool) -> bool {
+        let moved = self.point.replace(point).is_some_and(|old| old != point);
+        self.cooldown = self.cooldown.saturating_sub(1);
+        let suspect = moved && !seen;
+        let repair = missing || (suspect && self.missed);
+        self.missed = suspect;
+        if repair && self.cooldown == 0 {
+            self.cooldown = 12;
+            self.missed = false;
+            return true;
+        }
+        false
+    }
+}
+
+unsafe fn check_mouse(s: &mut State, point: (i32, i32), held: bool) {
+    let seen = MOUSE_SEEN.replace(false);
+    if MIDDLE_PAUSED.get() || held {
+        s.mouse_health.point = None;
+        s.mouse_health.missed = false;
+        return;
+    }
+    if !s.mouse_health.due(point, seen, s.hook.is_null()) {
+        return;
+    }
+    // Never drop a potentially working hook on a failed repair.
+    let new = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), GetModuleHandleW(null()), 0);
+    if !new.is_null() {
+        release_mouse_hook(s);
+        s.hook = new;
+        if s.notice == "中键注册失败" {
+            s.notice = "";
+        }
+    }
+}
+
+#[test]
+fn mouse_health_requires_two_unobserved_moves() {
+    let mut health = MouseHealth::default();
+    for i in 0..50 {
+        assert!(!health.due((i, 0), true, false));
+    }
+    for _ in 0..50 {
+        assert!(!health.due((49, 0), false, false));
+    }
+    assert!(!health.due((50, 0), false, false));
+    assert!(!health.due((51, 0), true, false));
+    assert!(!health.due((52, 0), false, false));
+    assert!(health.due((53, 0), false, false));
+    for i in 1..12 {
+        assert!(!health.due((53 + i, 0), false, false));
+    }
+    assert!(health.due((65, 0), false, false));
+    assert!(MouseHealth::default().due((0, 0), false, true));
+}
 fn middle_enabled(s: &State) -> bool {
     !s.hook.is_null() && !MIDDLE_PAUSED.get()
 }
@@ -179,6 +244,8 @@ unsafe fn release_mouse_hook(s: &mut State) {
 }
 
 unsafe fn toggle_middle(s: &mut State) {
+    s.mouse_health = MouseHealth::default();
+    MOUSE_SEEN.set(false);
     if middle_enabled(s) {
         // Left/right clicks still preserve the pre-tray paste target.
         MIDDLE_PAUSED.set(true);
@@ -215,6 +282,7 @@ unsafe fn dismiss_on_outside_press(h: HWND, point: POINT) {
 
 unsafe extern "system" fn mouse(n: i32, w: usize, l: isize) -> isize {
     if n >= 0 {
+        MOUSE_SEEN.set(true);
         if matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONDOWN) && l != 0 {
             let point = (*(l as *const MSLLHOOKSTRUCT)).pt;
             if w as u32 != WM_XBUTTONDOWN {
@@ -572,6 +640,20 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             ocr::result(h);
             return 0;
         }
+        WM_TIMER if w == MOUSE_CHECK => {
+            let mut pt = zeroed();
+            if GetCursorPos(&mut pt) != 0 {
+                let held = GetAsyncKeyState(VK_MBUTTON as i32) < 0;
+                // A nested message loop can run during another UI operation.
+                // Skip a busy tick instead of re-entering the mutable state.
+                STATE.with(|state| {
+                    if let Ok(mut s) = state.try_borrow_mut() {
+                        check_mouse(&mut s, (pt.x, pt.y), held);
+                    }
+                });
+            }
+            return 0;
+        }
         WM_TIMER if w == hotkeys::PRIMARY_RETRY => {
             hotkeys::recover_primary(h);
             return 0;
@@ -792,6 +874,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             slint_ui::release_frame();
         }
         WM_DESTROY => {
+            KillTimer(h, MOUSE_CHECK);
             audio_tray::shutdown(h);
             let timer = CAPTURE_TIMER.replace(0);
             if timer != 0 {
