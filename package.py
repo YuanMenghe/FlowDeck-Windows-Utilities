@@ -16,6 +16,7 @@ verify_memory.py verify_offline_browser.py verify_settings_transfer.py verify_pr
 
 runtime.append("app_audio")
 runtime.extend(["capture_translate", "overlay"])
+source.extend(["bundle_editor.py", "CONTRIBUTING.md", "docs/edit.gif"])
 source.append("verify_capture_translate.py")
 source.append("verify_translate_overlay.py")
 source.append("verify_personal_audio.py")

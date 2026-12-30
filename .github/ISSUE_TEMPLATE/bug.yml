@@ -1,0 +1,27 @@
+name: 问题反馈 / Bug report
+description: 用合成内容说明如何复现 / Use a synthetic example
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请勿粘贴密钥、真实剪贴历史、公司文件或未脱敏的截图。Please remove private data.
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与环境 / Version and environment
+      placeholder: FlowDeck 0.1.0-beta.1 · Windows 11 x64 · 150%
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤 / Steps to reproduce
+      placeholder: 从哪个窗口开始、点击或按了什么、是否每次都发生？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期与实际结果 / Expected and actual results
+    validations:
+      required: true

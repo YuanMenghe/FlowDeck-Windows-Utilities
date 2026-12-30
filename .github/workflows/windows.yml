@@ -50,6 +50,12 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
         run: ./ci.ps1
+      - name: Assemble the Windows preview with the document editor
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.retain_build }}
+        shell: pwsh
+        run: |
+          ./editor/build.ps1
+          python -B bundle_editor.py target/packages target/rich-editor/editor
       - name: Keep verified archives for this run
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.retain_build }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -59,6 +65,8 @@ jobs:
             target/packages/FlowDeck-Connect.zip
             target/packages/FlowDeck-Connect-source.zip
             target/packages/SHA256SUMS.txt
+            target/packages/FlowDeck-Windows-x64.zip
+            target/packages/FlowDeck-Windows-x64.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowDeck · 为 AI 时代的日常办公而生</title>
+<meta name="description" content="开源 Windows 办公工具合集。整理 AI 回答，固定 Prompt，截图标注，录制 GIF，批量重命名。">
+<link rel="icon" href="petal32.png">
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 6vw;max-width:1560px;color:#193449;background:#fcfcf9;font:16px/1.75 'Segoe UI','Microsoft YaHei UI',sans-serif}
+a,button{color:#10675f;text-decoration:none}a:hover,button:hover{text-decoration:underline}button{border:0;font:inherit;background:none;cursor:pointer}
+header,footer,nav,.brand,figcaption{display:flex;align-items:center;justify-content:space-between;gap:20px}
+header{padding:24px 0;border-bottom:1px solid #dce6e3}nav,footer{font-size:14px}.brand{font:650 24px 'Segoe UI',sans-serif;gap:10px}
+main{display:grid;grid-template-columns:4fr 6fr;align-items:center;gap:4vw;padding:7vw 0 5vw}
+small{font:600 12px Consolas,monospace;letter-spacing:.11em;color:#547276}
+h1{font-size:clamp(37px,4vw,67px);line-height:1.25;margin:18px 0;letter-spacing:-.045em;font-weight:650}em{font-style:normal;color:#117267}
+p{margin:0 0 26px;color:#496270;max-width:29em}
+.download{display:inline-flex;align-items:center;gap:12px;border-radius:12px;background:#11695f;color:white;padding:12px 19px;font-weight:600}.download:hover{background:#084d46;text-decoration:none}
+.note{display:block;font-size:13px;margin-top:12px}
+figure{margin:0;min-width:0;background:#e1f3ee;border-radius:26px;padding:7% 5% 3%;position:relative;overflow:hidden}
+figure:before,figure:after{content:"";position:absolute;height:65%;aspect-ratio:1;border-radius:55% 45% 0 55%;background:#ffdf9b;left:-12%;top:-18%}
+figure:after{background:#bfd6f5;left:76%;top:35%;transform:rotate(120deg)}figure img,figcaption{position:relative;z-index:1}
+figure img{width:100%;display:block;border-radius:10px;box-shadow:0 12px 26px #2342371c}figcaption{padding-top:14px;font-size:13px}
+section{border-top:1px solid #ccdcd7;display:grid;grid-template-columns:1fr 1fr;column-gap:6vw}
+article{border-bottom:1px solid #dbe5e2;padding:23px 0;display:grid;grid-template-columns:102px 1fr;align-items:baseline;gap:12px}
+kbd{font:600 14px Consolas,monospace;color:#105f60;background:#e2f2ed;border-radius:6px;padding:5px 9px;justify-self:start}
+article:nth-child(2) kbd{background:#e3edfe;color:#355986}article:nth-child(3) kbd{background:#faedd6;color:#815415}article:last-child kbd{background:#efe8fa;color:#6b518e}
+h2{font-size:18px;margin:0 0 4px}article p{font-size:15px;margin:0}footer{padding:30px 0;flex-wrap:wrap}footer img{height:30px;vertical-align:middle}
+@media(max-width:960px){main{grid-template-columns:1fr;padding:48px 0;gap:32px}h1{font-size:clamp(36px,7vw,62px)}section{grid-template-columns:1fr}header,nav{gap:12px}article{grid-template-columns:86px 1fr}figcaption{font-size:12px}footer{gap:12px}}
+@media(max-width:520px){nav a:first-child{display:none}.brand{font-size:20px;gap:5px}nav{gap:8px}figcaption{gap:3px;flex-wrap:wrap}}
+</style>
+<header><div class="brand"><img src="petal32.png" alt="" width="30">FlowDeck</div>
+<nav><a href="https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/blob/main/USER_GUIDE.zh-CN.md" data-en="Guide (中文)">使用手册</a><a href="https://github.com/YuanMenghe/FlowDeck-Windows-Utilities">GitHub ↗</a><button id="lang">English</button></nav></header>
+<main><div><small>WINDOWS X64　/　0.1.0 BETA 1</small>
+<h1><em data-en="Built for everyday work">为 AI 时代的</em><br><span data-en="in the AI era.">日常办公而生。</span></h1>
+<p data-en="Clean up AI responses, pin prompts, annotate screenshots and record meetings from one Windows tray app.">整理 AI 回答，固定常用 Prompt，截图做标记，开会录音。常用的办公工具，都放在托盘里。</p>
+<a class="download" href="https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/download/v0.1.0-beta.1/FlowDeck-Windows-x64.zip"><span>↓</span><span data-en="Download Windows beta">下载 Windows 测试版</span></a>
+<a class="note" href="https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/tag/v0.1.0-beta.1" data-en="Unsigned ZIP · Setup and optional dependencies ↗">未签名 ZIP · 录音等功能需另装组件，查看说明 ↗</a></div>
+<figure><a href="edit.gif"><img src="edit.gif" alt="FlowDeck · 编辑合成会议纪要" width="836" height="492" style="height:auto"></a><figcaption><span data-en="Edit headings while keeping the table intact">统一调整标题层级，保留表格</span><span>F2　→　F8</span></figcaption></figure></main>
+<section>
+<article><kbd>Ctrl Alt<br>Shift V</kbd><div><h2 data-en="Paste an AI response">整理 AI 回答</h2><p data-en="Place the caret in a Feishu document and paste with cleaned formatting. Requires WebView2.">在飞书文档点好光标，四键清理格式并粘贴。需要 WebView2。</p></div></article>
+<article><kbd data-en="Tray">托盘左键</kbd><div><h2 data-en="Keep useful prompts">固定常用 Prompt</h2><p data-en="Pin a clip with Ctrl + P. Search and double-click to reuse it. Pause local history from the tray.">选中记录按 Ctrl + P 固定。搜关键词，双击复用。可从托盘暂停本地记录。</p></div></article>
+<article><kbd>F1</kbd><div><h2 data-en="Show the steps">演示一段操作</h2><p data-en="Mark a screenshot or record a GIF and copy it directly to the clipboard.">截图画箭头、加编号、打码。录一段 GIF，点「结束复制」直接粘贴。</p></div></article>
+<article><kbd data-en="Middle">鼠标中键</kbd><div><h2 data-en="Open the action panel">打开动作盘</h2><p data-en="Pin a window, start recording, or preview a batch rename. Some actions require Python.">置顶参考窗口，启动录音，或预览一批文件的新名字。部分工具需 Python。</p></div></article>
+</section>
+<footer><span>FlowDeck · MIT</span><a href="https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/issues/new/choose" data-en="Suggest an action or report a bug">提议动作或反馈问题</a><a href="https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/blob/main/CONTRIBUTING.md" data-en="Contribute">参与开发</a><a href="https://slint.dev/"><img src="MadeWithSlint-logo-whitebg.png" alt="Made with Slint"></a></footer>
+<script>
+const btn=document.querySelector('#lang'),items=[...document.querySelectorAll('[data-en]')];
+items.forEach(el=>el.dataset.zh=el.textContent);
+function render(en){document.documentElement.lang=en?'en':'zh-CN';btn.textContent=en?'中文':'English';items.forEach(el=>el.textContent=en?el.dataset.en:el.dataset.zh);document.title='FlowDeck · '+document.querySelector('h1').innerText.replace('\n',en?' ':'')}
+btn.onclick=()=>{location.hash=document.documentElement.lang==='en'?'zh':'en'};
+window.onhashchange=()=>render(location.hash==='#en');window.onhashchange()
+</script></html>
