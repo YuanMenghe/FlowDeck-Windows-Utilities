@@ -2,6 +2,7 @@
 import hashlib
 import shutil
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 from package import audit_archive
@@ -22,6 +23,11 @@ def bundle(folder, editor):
     temp = final.with_suffix(".partial")
     shutil.copyfile(base, temp)
     with zipfile.ZipFile(temp, "a", zipfile.ZIP_DEFLATED) as z:
+        from build_editions import setup
+        with tempfile.TemporaryDirectory() as stage:
+            helper = Path(stage) / "FlowDeckSetup.exe"
+            setup(helper)
+            z.write(helper, "tools/FlowDeckSetup.exe")
         for path in ("docs/edit.gif", "BUILD.md", "CONTRIBUTING.md"):
             z.write(Path(__file__).resolve().parent / path, path)
         for name in EDITOR:

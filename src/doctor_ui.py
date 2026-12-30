@@ -133,6 +133,8 @@ def _runtime_files(checks, bundled, current):
     # under a different interpreter. Do not load native code during setup.
     root=bundled.parent
     offline=_exists(root/"translation-runtime.txt")
+    if _exists(root.parent/"edition.txt") and not _exists(root/"pdf-runtime.txt") and not offline:
+        return
     if not (offline or _exists(root/"pdf-runtime.txt") or _exists(root/INVENTORY)):
         return
     checks["便携 PDF 工具"]=True

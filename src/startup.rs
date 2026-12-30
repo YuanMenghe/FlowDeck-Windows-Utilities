@@ -17,7 +17,9 @@ pub fn helper_python(base: &Path, mode: &str) -> Option<PathBuf> {
     // Advanced document and translation tools can use extra system packages.
     if (matches!(mode, "translate" | "overlay" | "doctor" | "convert")
         && base.join("runtime/translation-runtime.txt").is_file())
-        || (mode.starts_with("pdf=") && base.join("runtime/pymupdf/__init__.py").is_file())
+        || (mode.starts_with("pdf=")
+            && (base.join("edition.txt").is_file()
+                || base.join("runtime/pymupdf/__init__.py").is_file()))
         || (matches!(mode, "scan_table" | "capture_doc")
             && base.join("runtime/openpyxl/__init__.py").is_file())
         || matches!(
@@ -244,6 +246,12 @@ mod tests {
         let search = || [PathBuf::from("."), root.join("WindowsApps")].into_iter();
         assert!(python_from(&root, search()).is_none());
         std::fs::write(root.join("runtime/python313._pth"), []).unwrap();
+        std::fs::write(root.join("edition.txt"), "Standard").unwrap();
+        assert_eq!(
+            helper_python(&root, "pdf=2"),
+            Some(root.join("runtime/python.exe"))
+        );
+        std::fs::remove_file(root.join("edition.txt")).unwrap();
         std::fs::create_dir(root.join("runtime/pymupdf")).unwrap();
         std::fs::write(root.join("runtime/pymupdf/__init__.py"), []).unwrap();
         for op in 2..=6 {

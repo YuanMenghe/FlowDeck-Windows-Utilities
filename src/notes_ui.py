@@ -8,6 +8,31 @@ if __name__ == '__main__':
 import siyuan as sy
 from ui_theme import install, tone
 
+def component_before_use(ui, key, resume):
+    """Keep the selection and the UI loop alive while the user chooses a component."""
+    import subprocess
+    base = Path(__file__).resolve().parent.parent
+    setup = base / "tools" / "FlowDeckSetup.exe"
+    if not setup.is_file() or Path(sys.executable) != base / "runtime" / "python.exe":
+        return resume()
+    try:
+        child = subprocess.Popen([str(setup), "--need-" + key], cwd=base)
+    except OSError:
+        return resume()
+    ui.root.withdraw()
+    def ready():
+        if child.poll() is None:
+            ui.root.after(250, ready)
+            return
+        if child.returncode == 20:
+            import importlib
+            importlib.invalidate_caches()
+            ui.root.deiconify()
+            resume()
+        else:
+            ui.root.destroy()
+    ui.root.after(250, ready)
+
 def inspect_image(parent,data,*,covers=(),commit=None):
     """Keep just the visible crop in Tk, even for a tall stitched image."""
     import io
@@ -1050,6 +1075,8 @@ class Window:
         self.selected=[]
         if mode.startswith("video="):
             import video_record
+            if not video_record.components()[0]:
+                return component_before_use(self,"video",lambda:video_record.present(self,mode[6:]))
             return video_record.present(self,mode[6:])
         if mode.startswith("recorded="):
             import video_record
@@ -1095,6 +1122,9 @@ class Window:
             return portable_ui.present(self)
         if mode.startswith("pdf="):
             import pdf_local
+            import importlib.util
+            if importlib.util.find_spec("pymupdf") is None:
+                return component_before_use(self,"pdf",lambda:pdf_local.present(self,int(mode.split("=")[1])))
             return pdf_local.present(self,int(mode.split("=")[1]))
         if mode=="convert":
             import convert_ui

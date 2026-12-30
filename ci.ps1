@@ -15,6 +15,8 @@ try {
     if ($LASTEXITCODE) {throw 'Python setup'}
     python -B -X utf8 verify_banner.py
     if ($LASTEXITCODE) {throw 'isolated banner UI Automation'}
+    python -B -X utf8 build_editions.py --test
+    if ($LASTEXITCODE) {throw 'Setup UI and version selection'}
     # Only numeric fixtures and pre-playback cancellation. No endpoint access.
     python -B -X utf8 verify_audio_isolation.py
     if ($LASTEXITCODE) {throw 'Audio separation fixtures'}

@@ -18,6 +18,21 @@
 
 常规构建提供纯文本编辑入口。上述脚本单独构建富文本组件，源码归档也包含脚本及锁文件。
 
+## 标准版、完整版与组件中心
+
+先用 ci.ps1 构建 Connect，再构建富文本编辑器。以下命令从同一版本的产物组装三个独立目录式 ZIP。标准版和完整版还需要本机准备与 compact-dependencies.json 完全匹配的离线组件源。
+
+~~~powershell
+python -B bundle_editor.py target/packages target/rich-editor/editor
+python -B build_editions.py target/packages ../compact-dependencies-x64.zip
+~~~
+
+标准版包含工具运行环境、录音和文档编辑，完整版额外提供 FFmpeg、Tesseract 中英文数据和 PyMuPDF。两版仅供本地组装测试，未自动上传。公开分发前应更新受维护的运行时，并逐个核对组件许可、对应源码和声明。构建不会搜集个人历史、账户或设置。
+
+新组合包首次启动时可选择是否保存剪贴历史、是否登录启动。右键花瓣打开「组件与更新」，可校验、从匹配的离线包导入、卸载可选组件。FFmpeg 和 PyMuPDF 的下载由用户确认，分别从 GitHub 的 GyanD 构建和 PyPI 获取，按 SHA-256 校验。OCR 目前需要从配套完整 ZIP 导入。不同版本或已被改动的文件不会自动覆盖。
+
+更新由用户点击触发，按版型查找 GitHub Releases 的新版（含 Beta），验证 GitHub 返回的 SHA-256 并解压到相邻新目录，不会自动替换、启动或迁移开机项。无同版型更新时保留现状。已安装的可选组件可用离线包重新导入。维护者发布前需同步更新 src/FlowDeckSetup.cs 的 Version 和版本测试。
+
 ## 从 Connect 和独立组件组装 Compact
 
 先运行上面的 Connect 构建。准备可信的 Windows x64 组件目录或仅含组件的 ZIP，根层包括 runtime、ocr 和 tools。这些第三方文件需另备，源码包只附 compact-dependencies.json 清单。清单按文件记录长度和 SHA256。目录模式只读取清单中的文件，ZIP 模式还拒绝额外成员。不要把个人数据放入构建目录。此流程不依赖上一版 FlowDeck，不安装本地翻译模型。

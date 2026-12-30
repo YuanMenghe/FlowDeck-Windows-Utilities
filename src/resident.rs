@@ -271,17 +271,70 @@ pub unsafe fn history_popup(h: HWND, tray_click: bool) {
     SetFocus(search::edit());
     InvalidateRect(h, null(), 0);
 }
+fn center() -> Option<std::process::Command> {
+    let base = std::env::current_exe().ok()?.parent()?.to_owned();
+    let helper = base.join("tools/FlowDeckSetup.exe");
+    if !helper.is_file() {
+        return None;
+    }
+    let mut cmd = std::process::Command::new(helper);
+    cmd.current_dir(base);
+    if language::english() {
+        cmd.arg("--en");
+    }
+    Some(cmd)
+}
+pub(super) fn remember_clip(enabled: bool) {
+    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+        let dir = std::path::PathBuf::from(base).join("FlowDeck");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(
+                dir.join("welcome-v1.txt"),
+                if enabled { "on" } else { "off" },
+            );
+        }
+    }
+}
+unsafe fn welcome(h: HWND) -> bool {
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return true;
+    };
+    let dir = std::path::PathBuf::from(base).join("FlowDeck");
+    if let Ok(v) = std::fs::read_to_string(dir.join("welcome-v1.txt")) {
+        return v == "on";
+    }
+    let Some(mut cmd) = center() else { return true };
+    if dir.join("HistoryLab").is_dir() {
+        remember_clip(true);
+        return true;
+    }
+    let login = startup::status();
+    if login == startup::Login::Disabled {
+        cmd.arg("--offer-login");
+    }
+    let code = cmd.arg("--welcome").status().ok().and_then(|r| r.code());
+    let Some(choice @ 10..=13) = code else {
+        return false;
+    };
+    let enabled = choice & 1 != 0;
+    remember_clip(enabled);
+    if choice & 2 != 0 && login == startup::Login::Disabled {
+        startup::toggle(h, login);
+    }
+    enabled
+}
 pub unsafe fn start(h: HWND) {
     crate::gif_clip::sweep(h);
     RESTART.set(RegisterWindowMessageW(windows_sys::w!("TaskbarCreated")));
-    if history::prepare(h) {
+    let wants_clip = welcome(h);
+    if wants_clip && history::prepare(h) {
         click(h, 41)
     }
     click(h, 30);
     SetTimer(h, MOUSE_CHECK, 5000, None);
     hotkeys::start(h);
     auto_pin::resume();
-    if STATE.with_borrow(|s| s.hook.is_null() || !s.clip) {
+    if STATE.with_borrow(|s| s.hook.is_null() || (wants_clip && !s.clip)) {
         MessageBoxW(
             h,
             language::wide!("中键或剪贴记录未能开启，请检查是否已运行其他版本。可右键托盘查看状态。","Middle click or clipboard history failed to start. Check for another instance and right-click the tray icon for status."),
@@ -389,6 +442,14 @@ pub(super) unsafe fn populate_menu(menu: HMENU, login: startup::Login) -> pin::R
             "Transfer screenshots or restore pins…"
         ),
     );
+    if center().is_some() {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            26,
+            language::wide!("组件与更新…", "Components and updates…"),
+        );
+    }
     AppendMenuW(
         menu,
         MF_STRING,
@@ -534,6 +595,17 @@ unsafe fn show_menu(
         13 => notes::clear_cache(),
         14 => notes::launch("portable", None),
         21 => notes::launch("visuals", None),
+        26 => {
+            if center().and_then(|mut c| c.spawn().ok()).is_none() {
+                paste_notice(
+                    h,
+                    language::text(
+                        "请重新完整解压 FlowDeck",
+                        "Please extract all FlowDeck files.",
+                    ),
+                );
+            }
+        }
         17 => notes::launch("doctor", None),
         25 => notes::launch("audio_directory", None),
         7 => deskpin::choose(h),

@@ -564,7 +564,10 @@ unsafe fn click(h: HWND, i: i32) {
                 AddClipboardFormatListener(h)
             }) != 0
             {
-                s.clip = !s.clip
+                s.clip = !s.clip;
+                if std::env::args_os().len() == 1 && !cfg!(test) {
+                    resident::remember_clip(s.clip);
+                }
             } else {
                 s.notice = "剪贴板监听切换失败"
             }
