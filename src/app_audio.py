@@ -217,15 +217,16 @@ class AppTrack:
 
 
 class DefaultOutput(AppTrack):
-    """Explicit system mix only. Keep the WAV open across output changes."""
+    """One explicit WASAPI endpoint. Keep the WAV open across device changes."""
     channels=2
     rate=RATE
     overflows=0
     changed=False
     close_error=False
 
-    def __init__(self,stack,path):
-        self._open(stack,path,[HELPER,'--follow-output'],stderr=subprocess.PIPE)
+    def __init__(self,stack,path,*,mic=False):
+        self.mic=mic
+        self._open(stack,path,[HELPER,'--follow-mic' if mic else '--follow-output'],stderr=subprocess.PIPE)
         self.stream=self
         self.file=self.out
 
@@ -239,7 +240,7 @@ class DefaultOutput(AppTrack):
         if self.closed:return
         try:
             super().close()
-            self.changed=b'output-changed' in self.proc.stderr.read()
+            self.changed=(b'input-changed' if self.mic else b'output-changed') in self.proc.stderr.read()
         finally:
             self.proc.stderr.close()
 
@@ -247,15 +248,15 @@ class DefaultOutput(AppTrack):
         from video_record import AudioInterrupted
         self.close()
         if self.error or self.proc.returncode:
-            raise AudioInterrupted("系统输出设备已断开。")
+            raise AudioInterrupted("麦克风已断开。" if self.mic else "系统输出设备已断开。")
         if not self.file.tell():
             self.file.writeframesraw(bytes(4))
 
 
-def can_follow_output():
+def can_follow_output(*,mic=False):
     if not HELPER.is_file():return False
     try:
-        return subprocess.run([HELPER,'--probe-output'],stdin=subprocess.DEVNULL,
+        return subprocess.run([HELPER,'--probe-mic' if mic else '--probe-output'],stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                               timeout=3,creationflags=subprocess.CREATE_NO_WINDOW).returncode==0
     except (OSError,subprocess.TimeoutExpired):
@@ -591,7 +592,8 @@ def quick(folder,stop,*,scan=active_apps,devices=None,maximum=LIMIT):
     for track,_ in available:
         reports.append(signal_report(track,track.rate))
         if getattr(track,"changed",False):
-            notes.add('系统输出设备发生切换或短暂断开，已保留同一时间线，切换处可能有静音。')
+            source='麦克风' if getattr(track,'mic',False) else '系统输出设备'
+            notes.add(source+'发生切换或短暂断开，已保留同一时间线，切换处可能有静音。')
         if getattr(track,"close_error",False):
             notes.add(track.path.name+' 未能正常释放音源。')
         if track.overflows:

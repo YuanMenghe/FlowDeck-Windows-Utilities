@@ -30,6 +30,8 @@ try {
     cargo test --manifest-path audio/Cargo.toml --release --locked --offline
     if($LASTEXITCODE){throw 'Recording helper tests'}
     $bin = Join-Path $env:CARGO_TARGET_DIR 'release/flowdeck-abc.exe'
+    python -B -X utf8 build_editions.py --test --tree-worker $bin
+    if($LASTEXITCODE){throw 'Native folder preview'}
     $out = Join-Path $env:CARGO_TARGET_DIR 'packages'
     $checksumFile = Join-Path $out 'SHA256SUMS.txt'
     if (Test-Path -LiteralPath $checksumFile) {

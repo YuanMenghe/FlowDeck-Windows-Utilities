@@ -225,15 +225,33 @@ impl Drop for Output {
     }
 }
 
-unsafe fn default_output(devices: &IMMDeviceEnumerator) -> Result<(String, IMMDevice)> {
-    let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+fn endpoint(mic: bool) -> (EDataFlow, u32) {
+    if mic {
+        (eCapture, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM)
+    } else {
+        (
+            eRender,
+            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+        )
+    }
+}
+#[test]
+fn mic_never_uses_loopback() {
+    assert!(endpoint(true).0 == eCapture && endpoint(true).1 & AUDCLNT_STREAMFLAGS_LOOPBACK == 0);
+    assert!(endpoint(false).0 == eRender && endpoint(false).1 & AUDCLNT_STREAMFLAGS_LOOPBACK != 0);
+}
+unsafe fn default_endpoint(
+    devices: &IMMDeviceEnumerator,
+    mic: bool,
+) -> Result<(String, IMMDevice)> {
+    let device = devices.GetDefaultAudioEndpoint(endpoint(mic).0, eMultimedia)?;
     let raw = device.GetId()?;
     let id = raw.to_string();
     CoTaskMemFree(Some(raw.0.cast()));
     Ok((id?, device))
 }
 
-unsafe fn open_output(device: IMMDevice, start: bool) -> Result<Output> {
+unsafe fn open_endpoint(device: IMMDevice, start: bool, mic: bool) -> Result<Output> {
     let client = device.Activate::<IAudioClient>(CLSCTX_ALL, None)?;
     // Windows converts each endpoint to the same stereo PCM timeline.
     let format = WAVEFORMATEX {
@@ -247,7 +265,7 @@ unsafe fn open_output(device: IMMDevice, start: bool) -> Result<Output> {
     };
     client.Initialize(
         AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+        endpoint(mic).1,
         500000,
         0,
         &format,
@@ -292,11 +310,11 @@ unsafe fn read_output(reader: &IAudioCaptureClient) -> windows::core::Result<Opt
     Ok(Some(samples))
 }
 
-unsafe fn system_output(probe: bool) -> Result<()> {
+unsafe fn system_output(probe: bool, mic: bool) -> Result<()> {
     use std::time::Instant;
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     if probe {
-        let _prepared = open_output(default_output(&devices)?.1, false)?;
+        let _prepared = open_endpoint(default_endpoint(&devices, mic)?.1, false, mic)?;
         return Ok(());
     }
     let mut start = [0u8];
@@ -315,8 +333,8 @@ unsafe fn system_output(probe: bool) -> Result<()> {
     let mut output = std::io::stdout().lock();
     while matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)) {
         if Instant::now() >= next {
-            changed |= follow(&mut active, default_output(&devices).ok(), |d| {
-                open_output(d, true).ok()
+            changed |= follow(&mut active, default_endpoint(&devices, mic).ok(), |d| {
+                open_endpoint(d, true, mic).ok()
             });
             changed |= active.is_none();
             next = Instant::now() + Duration::from_millis(200);
@@ -338,7 +356,14 @@ unsafe fn system_output(probe: bool) -> Result<()> {
         thread::sleep(Duration::from_millis(if active.is_some() { 4 } else { 25 }));
     }
     if changed {
-        eprintln!("output-changed");
+        eprintln!(
+            "{}",
+            if mic {
+                "input-changed"
+            } else {
+                "output-changed"
+            }
+        );
     }
     if active.is_none() {
         return Err("output unavailable".into());
@@ -365,9 +390,9 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let test = match args.next().as_deref() {
         Some("--probe-self") => true,
-        Some(mode @ ("--follow-output" | "--probe-output")) => unsafe {
+        Some(mode @ ("--follow-output" | "--probe-output" | "--follow-mic" | "--probe-mic")) => unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-            let result = system_output(mode == "--probe-output");
+            let result = system_output(mode.starts_with("--probe-"), mode.ends_with("-mic"));
             CoUninitialize();
             return result;
         },

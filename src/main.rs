@@ -107,7 +107,9 @@ mod slint_ui {
 }
 mod view;
 use actions::LABELS;
+mod folder_tree;
 mod page_memory;
+mod rename_inventory;
 use paint::{H, W};
 use windows_sys::Win32::UI::HiDpi::*;
 const TOGGLE: u32 = WM_APP + 1;
@@ -143,6 +145,12 @@ struct State {
     notice: &'static str,
 }
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--rename-inventory")) {
+        std::process::exit(rename_inventory::worker());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--folder-tree")) {
+        std::process::exit(folder_tree::worker())
+    }
     if let Some(mode @ ("--history-export" | "--history-restore")) =
         std::env::args().nth(1).as_deref()
     {

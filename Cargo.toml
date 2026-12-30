@@ -20,7 +20,7 @@ windows-sys = {version="0.59", features=[
  "Win32_System_LibraryLoader","Win32_System_ProcessStatus","Win32_System_Com","Win32_UI_Shell",
  "Win32_UI_HiDpi","Win32_System_SystemInformation","Win32_System_Memory","Win32_Security_Cryptography","Win32_Storage_FileSystem","Win32_UI_Controls_Dialogs"
 ]}
-windows={version="0.58",optional=true,features=["Win32_Graphics_Direct2D","Win32_Graphics_Direct2D_Common","Win32_Graphics_DirectWrite","Win32_Graphics_Dxgi_Common","Win32_Graphics_Gdi","Foundation_Numerics","Win32_Foundation","Win32_System_Com","Win32_Graphics_Imaging","Win32_System_Ole","Win32_UI_Shell","Win32_UI_Accessibility","Win32_System_SystemServices"]}
+windows={version="0.58",optional=true,features=["Media_Ocr","Storage_Streams","Graphics_Imaging","Foundation_Collections","Globalization","Win32_System_WinRT","Win32_Graphics_Direct2D","Win32_Graphics_Direct2D_Common","Win32_Graphics_DirectWrite","Win32_Graphics_Dxgi_Common","Win32_Graphics_Gdi","Foundation_Numerics","Win32_Foundation","Win32_System_Com","Win32_Graphics_Imaging","Win32_System_Ole","Win32_UI_Shell","Win32_UI_Accessibility","Win32_System_SystemServices"]}
 resvg={version="0.45",default-features=false,optional=true}
 slint={version="=1.13.1",optional=true,default-features=false,features=["std","compat-1-2","renderer-software","software-renderer-systemfonts"]}
 

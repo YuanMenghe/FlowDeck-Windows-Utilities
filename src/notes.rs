@@ -741,6 +741,16 @@ fn pipe(
     let mut base = std::env::current_exe().map_err(|_| "无法定位应用目录")?;
     base.pop();
     let script = base.join("src/notes_ui.py");
+    if mode == "tree" && base.join("tools/FlowDeckSetup.exe").is_file() {
+        let status = std::process::Command::new(base.join("tools/FlowDeckSetup.exe"))
+            .current_dir(&base)
+            .args(["--tree", &origin])
+            .status();
+        if matches!(status, Ok(ref code) if code.success()) {
+            return Ok(None);
+        }
+        // Advanced streaming export and legacy shell views retain their previous implementation.
+    }
     if !script.is_file() {
         return Err("请保留 FlowDeck.exe 旁的 src 助手目录。");
     }

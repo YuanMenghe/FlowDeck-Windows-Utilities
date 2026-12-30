@@ -163,7 +163,60 @@ if($json.IsErroredOnProcessing){exit 3}
 [Console]::Write($json.ParsedResults[0].ParsedText)
 } catch {exit 4}
 "#;
+#[cfg(any(feature = "slint-ui", feature = "d2d"))]
+fn system_ocr(bytes: &[u8]) -> windows::core::Result<String> {
+    use windows::{
+        Graphics::Imaging::*,
+        Media::Ocr::OcrEngine,
+        Storage::Streams::*,
+        Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
+    };
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() }
+        }
+    }
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+    let _guard = Apartment;
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
+    let stream = InMemoryRandomAccessStream::new()?;
+    let writer = DataWriter::CreateDataWriter(&stream.GetOutputStreamAt(0)?)?;
+    writer.WriteBytes(bytes)?;
+    writer.StoreAsync()?.get()?;
+    writer.FlushAsync()?.get()?;
+    stream.Seek(0)?;
+    let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
+    let bitmap = decoder
+        .GetSoftwareBitmapConvertedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied)?
+        .get()?;
+    let lines = engine.RecognizeAsync(&bitmap)?.get()?.Lines()?;
+    let mut result = Vec::new();
+    for i in 0..lines.Size()? {
+        result.push(lines.GetAt(i)?.Text()?.to_string());
+    }
+    Ok(result.join("\r\n"))
+}
+#[cfg(all(test, feature = "slint-ui"))]
+#[test]
+#[ignore = "requires a local Windows OCR language and a synthetic PNG"]
+fn system_probe() {
+    let data = std::fs::read(std::env::var_os("FD_OCR_FIXTURE").unwrap()).unwrap();
+    let text = system_ocr(&data).unwrap();
+    assert!(text.contains("12345"), "{text}");
+}
 pub(crate) fn recognize(bytes: Vec<u8>, cloud: bool) -> Result<String, &'static str> {
+    #[cfg(any(feature = "slint-ui", feature = "d2d"))]
+    if !cloud {
+        if let Ok(text) = system_ocr(&bytes) {
+            if !text.trim().is_empty() {
+                return Ok(text);
+            }
+            if local().is_none() {
+                return Err("未识别到文字");
+            }
+        }
+    }
     // Screenshots and pins arrive as PNG. Short snippets often lack enough
     // text for automatic block detection. Never retry uploads.
     let auto = !cloud
@@ -206,8 +259,7 @@ fn run_engine(bytes: &[u8], cloud: bool, auto: bool) -> Result<String, &'static 
         c.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]);
         c
     } else {
-        let mut c = local()
-            .ok_or("请使用含 OCR 的便携包，或安装 Tesseract 中英文语言包并将程序加入 PATH。")?;
+        let mut c = local().ok_or("本机识别不可用。请检查 Windows OCR 语言包或安装 Tesseract。")?;
         c.args(["--psm", if auto { "3" } else { "6" }]);
         if !auto {
             c.args(["-c", "preserve_interword_spaces=1"]);

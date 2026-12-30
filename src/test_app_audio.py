@@ -140,6 +140,22 @@ class AudioTests(unittest.TestCase):
                 self.assertEqual(wav.getnframes(),a.RATE//4)
                 self.assertEqual(wav.readframes(a.RATE),first+bytes((a.RATE//4-200)*4)+second)
 
+    def test_microphone_route_and_reconnect(self):
+        import video_record as video
+        proc=Process()
+        proc.stderr=io.BytesIO(b'input-changed\n')
+        proc.stdout=io.BytesIO(b'\x01\x10'*200)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a,'can_follow_output',return_value=True) as probe, \
+                patch.object(a.subprocess,'Popen',return_value=proc) as launch:
+            with a.ExitStack() as stack:
+                [track]=video.inputs(stack,Path(tmp),False,True)
+                probe.assert_called_once_with(mic=True)
+                self.assertEqual(launch.call_args.args[0],[a.HELPER,'--follow-mic'])
+                track.start=a.time.monotonic()
+                track.start_stream()
+                track.finish()
+                self.assertTrue(track.mic and track.changed)
+
     def test_quick_output_change_report(self):
         import video_record as video
         proc=Process()

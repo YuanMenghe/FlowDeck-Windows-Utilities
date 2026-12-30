@@ -353,6 +353,10 @@ def inputs(stack, folder, system, mic, *, names=None, limit=LIMIT):
             if not mic:return [output]
             remaining=names[1:] if names else ["1"]
             return [output,*inputs(stack,folder,False,True,names=remaining,limit=limit)]
+    if mic and not system:
+        from app_audio import DefaultOutput,can_follow_output
+        if can_follow_output(mic=True):
+            return [DefaultOutput(stack,folder/f"{names[0] if names else 0}.wav",mic=True)]
     try:
         import pyaudiowpatch as audio
     except ImportError:
@@ -859,7 +863,7 @@ def record(box, target, system, mic, stop, discard, grab=desktop, sources=inputs
         if not discard.is_set():
             for label, track, _ in tracks:
                 if getattr(track,"changed",False):
-                    audio_notices.append("系统输出发生切换或短暂断开，切换处可能有静音。")
+                    audio_notices.append(("麦克风" if getattr(track,"mic",False) else "系统输出")+"发生切换或短暂断开，切换处可能有静音。")
                 if getattr(track,"close_error",False):
                     audio_notices.append(label+"未能正常释放。")
             output = movie

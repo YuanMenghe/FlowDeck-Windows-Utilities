@@ -302,6 +302,11 @@ internal static partial class Setup {
     static extern bool SetProcessDPIAware();
     [STAThread]
     static int Main(string[] args){
+        if(args.Length==2 && args[0]=="--tree"){
+            SetProcessDPIAware();
+            Application.EnableVisualStyles();
+            return FolderPreview.Open(args[1]);
+        }
         en=args.Contains("--en");bool guide=args.Contains("--welcome");
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         using(var single=new Mutex(false,@"Local\FlowDeck.Setup."+Path.GetFullPath(Root).ToUpperInvariant().GetHashCode())){

@@ -7,7 +7,35 @@ using System.IO.Compression;
 class Probe {
     [STAThread]
     public static int Main(string[] args){
+        if(args.Length==2 && args[0]=="--tree-worker"){
+            FolderPreview.Probe(args[1]);return 0;
+        }
         Setup.Probe(args);return 0;
+    }
+}
+internal sealed partial class FolderPreview {
+    internal static void Probe(string exe){
+        string dir=Path.GetDirectoryName(Application.StartupPath);
+        if(!File.Exists(Path.Combine(dir,"test.marker")))throw new Exception();
+        File.Copy(exe,Path.Combine(dir,"FlowDeck.exe"));
+        string a=Path.Combine(dir,"合成甲"),b=Path.Combine(dir,"合成乙");
+        Directory.CreateDirectory(a);Directory.CreateDirectory(b);
+        File.WriteAllText(Path.Combine(a,"sample.txt"),"");
+        using(var form=new FolderPreview(new[]{a,b})){
+            var control=form.Handle;
+            for(int i=0;i<3;i++){
+                if(i==0)form.Scan();else form.mode.SelectedIndex=i;
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                while(form.active!=null && timer.ElapsedMilliseconds<9000){
+                    Application.DoEvents();System.Threading.Thread.Sleep(10);
+                }
+                var s=form.text.Text;
+                if(form.active!=null || s.Contains("test.marker") || s.Contains("sample.txt")!=(i!=1)
+                    || s.Contains("合成乙")!=(i!=2) || !s.Contains("合成甲"))
+                    throw new Exception("Preview failed "+i+" "+form.status.Text);
+            }
+        }
+        Console.WriteLine("PASS unshown native preview, multiple roots, three modes, no Python");
     }
 }
 internal static partial class Setup {

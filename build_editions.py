@@ -14,13 +14,14 @@ ROOT = Path(__file__).resolve().parent
 def setup(dest, *, test=False, inventory=ROOT/"compact-dependencies.json"):
     import os
     refs = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
-    names = ("System.Web.Extensions", "System.Windows.Forms", "System.Drawing",
+    names = ("System.Web.Extensions", "System.Windows.Forms", "System.Drawing", "Microsoft.CSharp",
              "System.IO.Compression", "System.IO.Compression.FileSystem")
     subprocess.run([*package.csharp_compiler(), "/nologo", "/target:exe" if test else "/target:winexe", "/platform:x64",
                     "/optimize+", "/utf8output", "/codepage:65001", "/out:"+str(dest.resolve()),
                     "/resource:"+str(inventory)+",inventory",
                     *["/r:"+str(refs/(name+".dll")) for name in names],
                     str(ROOT/"src/FlowDeckSetup.cs"),
+                    str(ROOT/"src/FolderPreview.cs"),
                     *(["/main:Probe",str(ROOT/"src/SetupTests.cs")] if test else [])], check=True)
 
 def basic(name):
@@ -59,7 +60,8 @@ def check(inputs):
         (root / "tools").mkdir()
         exe = root / "tools/probe.exe"
         setup(exe, test=True)
-        subprocess.run([exe, *(Path(f).resolve() for f in inputs)], cwd=root, check=True, timeout=120)
+        args=[f if f=="--tree-worker" else Path(f).resolve() for f in inputs]
+        subprocess.run([exe, *args], cwd=root, check=True, timeout=120)
 
 if __name__=="__main__":
     if sys.argv[1]=="--test":

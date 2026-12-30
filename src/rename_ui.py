@@ -311,12 +311,30 @@ def forget_matching(plan):
         record.file.close()
 
 
+def occupied_names(parent):
+    """Read long and 8.3 names together. Only trusted bundled builds have this worker."""
+    import subprocess,sys
+    base=Path(__file__).resolve().parent.parent
+    exe=base/"FlowDeck.exe"
+    if os.name!='nt' or not exe.is_file() or Path(sys.executable)!=base/"runtime"/"python.exe":
+        return os.listdir(parent)
+    try:
+        data=subprocess.run([str(exe),"--rename-inventory"],input=str(parent).encode("utf8"),
+                            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,
+                            creationflags=subprocess.CREATE_NO_WINDOW,check=True).stdout
+        if not data.endswith(b'\0'):
+            raise OSError('无法完整检查目录')
+        return data[:-1].decode("utf8").split('\0')
+    except (subprocess.SubprocessError,UnicodeError) as exc:
+        raise OSError('目录检查超时或读取失败，未改名') from exc
+
+
 def commit(files,names):
     """Return an undo plan. Neither forward nor reverse operation replaces a file."""
     if not files:
         raise Error('请先选择文件')
     parent=files[0].path.parent
-    errors=validate(files,names,os.listdir(parent))
+    errors=validate(files,names,occupied_names(parent))
     if any(errors):
         raise Error(f'第 {next(i for i,e in enumerate(errors,1) if e)} 行有冲突，请修正')
     for f in files:
@@ -1191,7 +1209,7 @@ class Editor:
         if not files:
             return
         names=[f.path.name for f in files]
-        occupied=os.listdir(files[0].path.parent)
+        occupied=occupied_names(files[0].path.parent)
         validate(files,names,occupied)
         self.occupied=occupied
         self.source_errors={}
@@ -1267,7 +1285,7 @@ class Editor:
     def recheck(self):
         if self.locked or self.recovery or not self.files:return
         try:
-            self.occupied=os.listdir(self.files[0].path.parent)
+            self.occupied=occupied_names(self.files[0].path.parent)
         except OSError:
             self.source_errors={f.path:'目录不可访问' for f in self.files}
         else:
@@ -1400,7 +1418,7 @@ class Editor:
             return
         try:
             self.modified()
-            self.occupied=os.listdir(self.files[0].path.parent)
+            self.occupied=occupied_names(self.files[0].path.parent)
             self.refresh()
             names=self.full()
             for i,(line,name) in enumerate(zip(self.lines(),names)):
@@ -1610,7 +1628,7 @@ class Editor:
         self.recover_button.pack_forget()
         if not _records():self.resume_button.pack_forget()
         if self.files:
-            try:self.occupied=os.listdir(self.files[0].path.parent)
+            try:self.occupied=occupied_names(self.files[0].path.parent)
             except OSError:pass
         self.refresh()
         self.ui.msg.set('已恢复到本次操作前的文件名。编辑内容仍在预览中。')
@@ -1708,7 +1726,7 @@ class Editor:
             self.undo_plan=None if undo else reverse
         try:
             if preserve:
-                self.occupied=os.listdir(self.files[0].path.parent)
+                self.occupied=occupied_names(self.files[0].path.parent)
                 self.refresh()
                 self.ui.msg.set('已撤销，当前文件列表和草稿已保留。')
                 return True
