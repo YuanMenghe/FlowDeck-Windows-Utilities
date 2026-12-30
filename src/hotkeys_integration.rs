@@ -52,7 +52,7 @@ fn screenshot_keys_recover_independently() {
         assert_eq!(CONFIG.get(), cfg);
         release(h);
         // Only the backup is enabled. A stale timer must not acquire the primary.
-        let mut states = [Status::Off; 6];
+        let mut states = [Status::Off; 7];
         states[2] = Status::Pending;
         STATE_KEYS.set(states);
         assert!(schedule_capture(h));

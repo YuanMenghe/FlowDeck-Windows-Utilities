@@ -95,14 +95,14 @@ pub(crate) unsafe fn layout(h: HWND) {
     SendMessageW(edit, WM_SETFONT, font as usize, 0);
     let dpi = popup::dpi(h);
     let x = view::px(260, dpi);
-    let y = view::px(132, dpi);
+    let y = view::px(133, dpi);
     SetWindowPos(
         edit,
         null_mut(),
         x,
         y,
         view::px(432, dpi) - x,
-        view::px(257, dpi) - y,
+        view::px(313, dpi) - y,
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
 }
@@ -131,7 +131,7 @@ pub(super) unsafe fn timer(h: HWND, timer: usize) -> bool {
 
 pub(super) unsafe fn show_at(h: HWND, x: i32, y: i32) {
     if (238..442).contains(&x)
-        && (101..267).contains(&y)
+        && (101..321).contains(&y)
         && DATA.with_borrow(|d| d.hover_index().is_some())
     {
         return; // Let the pointer enter the preview to scroll long text.

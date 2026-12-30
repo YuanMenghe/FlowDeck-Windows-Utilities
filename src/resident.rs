@@ -508,7 +508,7 @@ unsafe fn show_menu(
             }
         }
         5 => hotkeys::edit(h, 3, true),
-        100..=105 => hotkeys::edit(h, item as usize - 100, false),
+        100..=106 => hotkeys::edit(h, item as usize - 100, false),
         18 => hotkeys::retry(h, true),
         #[cfg(feature = "slint-ui")]
         111..=113 => theme::choose(h, item as i32),

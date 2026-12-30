@@ -19,16 +19,17 @@ NOREPEAT = 0x4000
 def defaults():
     source = Path(__file__).with_name("src").joinpath("hotkeys.rs").read_text(encoding="utf8")
     keys = source.split("const KEYS:", 1)[1].split("];", 1)[0]
-    entries = re.findall(r"""\((\d+), (CTRL_ALT|MOD_NOREPEAT), (VK_SPACE|VK_F1|b'[A-Z]') as u32, "([^"]+)"\)""", keys)
-    if len(entries) != 6 or len({entry[0] for entry in entries}) != 6:
+    entries = re.findall(r"""\(\s*(\d+),\s*(CTRL_ALT(?: \| MOD_SHIFT)?|MOD_NOREPEAT),\s*(VK_SPACE|VK_F1|b'[A-Z]') as u32,\s*"([^"]+)",?\s*\)""", keys)
+    if len(entries) != 7 or {entry[0] for entry in entries} != set("1246789"):
         raise ValueError("Review shortcut definitions before probing")
     for identifier, mods, name, title in entries:
         if name.startswith("b'"):
             vk, label = ord(name[2]), name[2]
         else:
             vk, label = {"VK_SPACE": (32, "Space"), "VK_F1": (112, "F1")}[name]
-        ctrl_alt = mods == "CTRL_ALT"
-        yield int(identifier), title, ("Ctrl+Alt+" if ctrl_alt else "") + label, NOREPEAT | (3 if ctrl_alt else 0), vk
+        prefix, flags = {"CTRL_ALT": ("Ctrl+Alt+", 3), "CTRL_ALT | MOD_SHIFT": ("Ctrl+Alt+Shift+", 7),
+                         "MOD_NOREPEAT": ("", 0)}[mods]
+        yield int(identifier), title, prefix + label, NOREPEAT | flags, vk
 
 
 def probe(mods, vk):
@@ -55,6 +56,7 @@ def check(test_key=probe):
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
+        assert list(defaults())[-1][2:] == ("Ctrl+Alt+Shift+V", NOREPEAT | 7, 86)
         assert check(lambda m,k: 0)["screenshot"] == "F1"
         assert check(lambda m,k: 1409 if k == 112 else 0)["screenshot"] == "Ctrl+Alt+S"
         assert check(lambda m,k: 1409)["screenshot"] is None

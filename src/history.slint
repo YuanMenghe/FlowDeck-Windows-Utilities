@@ -99,47 +99,56 @@
             }
         }
         Rectangle {
-            x: 250px; y: 101px; width: 192px; height: 166px;
+            x: 250px; y: 101px; width: 192px; height: 220px;
             background: DeckColors.dark ? DeckColors.soft : #f5f7f7; border-radius: 12px;
             border-width: 1px; border-color: DeckColors.dark ? DeckColors.edge : #e1ebea;
             Label {
-                x: 12px; y: 5px; width: 88px; height: 24px;
-                text: root.hovered >= 0 ? (NativeText.english ? "Hover preview" : "悬停预览") : (NativeText.english ? "Preview" : "预览");
+                x: 10px; y: 5px; width: root.preview-actions ? 49px : 166px; height: 24px;
+                text: root.hovered >= 0 && !root.preview-actions ? (NativeText.english ? "Hover preview" : "悬停预览") : (NativeText.english ? "Preview" : "预览");
                 ink: DeckColors.dark ? DeckColors.hint : #577377; font-size: 12px; label-align: left;
             }
             if root.has-item && root.preview-actions : HistoryButton {
-                x: 106px; y: 4px; width: 80px; height: 24px;
+                x: 57px; y: 4px; width: 66px; height: 25px;
                 caption: NativeText.english ? (root.picture ? "Float" : "Edit F2") : (root.picture ? "贴到桌面" : "编辑 F2");
                 ink: DeckColors.teal;
             }
+            if root.has-item && root.preview-actions : Rectangle {
+                x: 125px; y: 3px; width: 28px; height: 27px; border-radius: 7px;
+                background: root.pinned ? #10685f : transparent;
+                Image {
+                    x: 6px; y: 5px; width: 16px; height: 16px;
+                    source: @image-url("icons/pin.svg"); colorize: root.pinned ? white : DeckColors.hint;
+                }
+            }
+            if root.has-item && root.preview-actions : Image {
+                x: 164px; y: 8px; width: 16px; height: 16px;
+                source: @image-url("icons/history-trash.svg");
+                colorize: DeckColors.dark ? #ffb5a6 : #a14e3b;
+            }
             if root.has-item && root.preview-picture : Image {
-                x: 10px; y: 31px; width: 172px; height: 125px;
+                x: 10px; y: 32px; width: 172px; height: 180px;
                 image-fit: contain; source: root.preview;
             }
             if !root.has-item : Label {
-                x: 6px; y: 55px; width: 180px; height: 48px;
+                x: 6px; y: 84px; width: 180px; height: 48px;
                 text: NativeText.english ? (root.recording ? "Waiting for new clips" : "Click Start history") : (root.recording ? "等待新记录" : "点击下方「开启记录」");
                 ink: DeckColors.dark ? DeckColors.hint : #7c9195; font-size: 13px;
             }
             for line[i] in root.lines: Label {
-                x: 12px; y: 30px + i * 21px; width: 168px; height: 21px;
-                text: root.preview-picture || !root.has-item || i >= 6 ? "" : line;
+                x: 12px; y: 32px + i * 20px; width: 168px; height: 20px;
+                text: root.preview-picture || !root.has-item || i >= 9 ? "" : line;
                 label-align: left; font-size: 13px;
             }
         }
         HistoryButton {
-            x: 250px; y: 276px; width: 94px; height: 32px;
-            caption: NativeText.english ? (root.has-item && root.pinned ? "Unpin" : "Pin") : (root.has-item && root.pinned ? "取消固定" : "固定");
-            ink: root.has-item ? DeckColors.teal : DeckColors.disabled;
-        }
-        HistoryButton {
-            x: 348px; y: 276px; width: 94px; height: 32px;
-            caption: NativeText.english ? "Delete" : "删除"; ink: root.has-item ? (DeckColors.dark ? #ffb5a6 : #a14e3b) : DeckColors.disabled;
-        }
-        HistoryButton {
-            x: 250px; y: 317px; width: 192px; height: 40px;
+            x: 250px; y: 328px; width: root.picture ? 192px : 80px; height: 32px;
             caption: NativeText.english ? "Paste" : "粘贴"; ink: white;
             background: root.has-item ? #10685f : (DeckColors.dark ? #435469 : #b9caca);
+        }
+        if !root.picture : HistoryButton {
+            x: 334px; y: 328px; width: 108px; height: 32px;
+            caption: NativeText.english ? "Clean & paste" : "清理格式后粘贴";
+            ink: root.has-item ? DeckColors.teal : DeckColors.disabled;
         }
         Rectangle {
             x: 18px; y: 376px; width: 422px; height: 1px; background: DeckColors.dark ? DeckColors.edge : #e3ecec;

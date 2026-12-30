@@ -181,9 +181,8 @@ def desktop_checks(folder,launch,log,*,compact=False,packages=OUT):
         with Image.open(panel) as a, Image.open(second) as b:
             if a.size!=b.size or a.crop((0,0,a.width,px(220))).tobytes()!=b.crop((0,0,b.width,px(220))).tobytes():
                 raise ValueError("Fixed actions changed when switching pages")
-            region=(0,px(260),a.width,a.height)
-            if a.crop(region).tobytes()==b.crop(region).tobytes():
-                raise ValueError("Only page indicator changed")
+            if a.tobytes()!=b.tobytes():
+                raise ValueError("Default single page changed on overflow")
         for view,path in (("panel",panel),("second",second),("history",Path(str(log)+".bmp")),
                           ("draft",Path(str(log)+".draft.bmp"))):
             with Image.open(path) as image:
@@ -196,7 +195,7 @@ def desktop_checks(folder,launch,log,*,compact=False,packages=OUT):
                 frames[key]=dict(size=list(image.size),pixels=hashlib.sha256(image.tobytes()).hexdigest())
                 prefix="FlowDeck-Compact-Synthetic-" if compact else "FlowDeck-Synthetic-"
                 image.save(packages/(prefix+key+".png"))
-        if len({frames[v+str(dpi)]["pixels"] for v in ("panel","second","history","draft")})!=4:
+        if len({frames[v+str(dpi)]["pixels"] for v in ("panel","history","draft")})!=3:
             raise ValueError("Repeated views")
     return dict(search=stats,frames=frames,history_by_dpi=history_by_dpi)
 

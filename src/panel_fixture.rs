@@ -881,9 +881,9 @@ fn panel_flow() {
             mouse_at(WM_LBUTTONUP, x, y);
         };
         let double_delete = || {
-            click_at(394, 290);
-            mouse_at(WM_LBUTTONDBLCLK, 394, 290);
-            mouse_at(WM_LBUTTONUP, 394, 290);
+            click_at(422, 117);
+            mouse_at(WM_LBUTTONDBLCLK, 422, 117);
+            mouse_at(WM_LBUTTONUP, 422, 117);
         };
         assert_eq!(history::fixture_counts(), (205, 0, 0));
         let phase = std::env::var("FD_HISTORY_PHASE").unwrap();
@@ -1024,7 +1024,7 @@ fn panel_flow() {
             assert_eq!(history::fixture_counts(), (1, 0, 1));
             click_at(320, 180);
             assert!(!history::draft::active());
-            click_at(386, 117);
+            click_at(340, 117);
             assert_eq!(draft_text(), "合成记录-198");
             click_at(60, 400);
             assert!(!history::draft::active());
@@ -1074,9 +1074,9 @@ fn panel_flow() {
             double_delete();
             assert_eq!(history::fixture_counts(), (1, 0, 3));
             assert_ne!(SetWindowTextW(edit, windows_sys::w!("合成记录-202")), 0);
-            click_at(394, 290);
+            click_at(422, 117);
             assert_eq!(history::fixture_counts(), (1, 0, 3));
-            click_at(394, 290);
+            click_at(422, 117);
             assert_eq!(history::fixture_counts(), (0, 0, 3));
             tray_click();
             DestroyWindow(h);
@@ -1090,7 +1090,7 @@ fn panel_flow() {
         assert!(
             matches!(history::selected_content(),Some(store::Content::Text(t)) if t=="合成记录-198")
         );
-        click_at(290, 290);
+        click_at(389, 117);
         assert_ne!(SetWindowTextW(edit, windows_sys::w!("")), 0);
         click_at(132, 75);
         assert_ne!(SetWindowTextW(edit, windows_sys::w!("3x2")), 0);
@@ -1102,7 +1102,7 @@ fn panel_flow() {
         assert!(
             matches!(history::selected_content(),Some(store::Content::Image {width:3,height:2,bgra}) if bgra==[199,22,30,255].repeat(6))
         );
-        click_at(290, 290);
+        click_at(389, 117);
         click_at(184, 75);
         assert_eq!(history::fixture_counts(), (3, 0, 3));
         assert_ne!(SetWindowTextW(edit, windows_sys::w!("")), 0);

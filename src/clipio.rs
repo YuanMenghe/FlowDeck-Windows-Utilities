@@ -202,9 +202,9 @@ unsafe fn with_handle<T>(
     parse(std::slice::from_raw_parts(ptr.cast::<u8>(), len))
 }
 
-unsafe fn excluded(owner: HWND) -> bool {
+unsafe fn excluded(owner: HWND, manual: bool) -> bool {
     let source = GetClipboardOwner();
-    if source == owner {
+    if source == owner && !manual {
         return true;
     }
     for name in [
@@ -219,18 +219,8 @@ unsafe fn excluded(owner: HWND) -> bool {
             return true;
         }
     }
-    for name in [
-        w!("CanIncludeInClipboardHistory"),
-        w!("CanUploadToCloudClipboard"),
-    ] {
-        let id = RegisterClipboardFormatW(name);
-        if id == 0
-            || (IsClipboardFormatAvailable(id) != 0
-                && !with_bytes(id, 1024, |b| Ok(b.starts_with(&1u32.to_le_bytes())))
-                    .unwrap_or(false))
-        {
-            return true;
-        }
+    if !manual && restricted_history() {
+        return true;
     }
     if !source.is_null() {
         let mut pid = 0;
@@ -311,7 +301,7 @@ pub unsafe fn read_full(
     capture_formats: bool,
 ) -> ClipResult<Option<(Content, Formats)>> {
     let _open = Open::acquire(owner)?;
-    if excluded(owner) {
+    if excluded(owner, false) {
         return Ok(None);
     }
     let png_format = RegisterClipboardFormatW(w!("PNG"));
@@ -337,6 +327,41 @@ pub unsafe fn read_full(
             }
         },
     )
+}
+
+unsafe fn restricted_history() -> bool {
+    [
+        w!("CanIncludeInClipboardHistory"),
+        w!("CanUploadToCloudClipboard"),
+    ]
+    .into_iter()
+    .any(|name| {
+        let id = RegisterClipboardFormatW(name);
+        id == 0
+            || (IsClipboardFormatAvailable(id) != 0
+                && !with_bytes(id, 1024, |b| Ok(b.starts_with(&1u32.to_le_bytes())))
+                    .unwrap_or(false))
+    })
+}
+
+// Explicit one-shot paste only. Do not send this result through the history store.
+pub unsafe fn clean_input(owner: HWND) -> ClipResult<(String, Formats, bool)> {
+    let _open = Open::acquire(owner)?;
+    if excluded(owner, true) {
+        return Err("受保护的剪贴板内容，未清理");
+    }
+    let missing = "当前剪贴板没有可清理的文字";
+    if IsClipboardFormatAvailable(UNICODE) == 0 {
+        return Err(missing);
+    }
+    let Some(Content::Text(text)) = with_bytes(UNICODE, MAX_TEXT * 2 + 4096, decode_text)? else {
+        return Err(missing);
+    };
+    let formats = Formats {
+        html: extra(w!("HTML Format"), rich::html_valid),
+        rtf: Vec::new(),
+    };
+    Ok((text, formats, restricted_history()))
 }
 
 fn decode_png(bytes: &[u8]) -> ClipResult<Content> {
@@ -704,7 +729,28 @@ pub unsafe fn write_paste(
     still_current: impl FnOnce() -> bool,
 ) -> ClipResult<()> {
     let blocks = prepare(content, formats, rich)?;
-    commit(owner, blocks, still_current)
+    commit(owner, blocks, still_current, false)
+}
+
+pub unsafe fn write_private_paste(
+    owner: HWND,
+    content: &Content,
+    formats: &Formats,
+    still_current: impl FnOnce() -> bool,
+) -> ClipResult<()> {
+    let mut blocks = Vec::new();
+    for name in [
+        w!("CanIncludeInClipboardHistory"),
+        w!("CanUploadToCloudClipboard"),
+    ] {
+        let id = RegisterClipboardFormatW(name);
+        if id == 0 {
+            return Err("无法保留隐私标记，已取消粘贴");
+        }
+        blocks.push((id, Block::new(&[0; 4], 0)?));
+    }
+    blocks.extend(prepare(content, formats, false)?);
+    commit(owner, blocks, still_current, true)
 }
 #[cfg(test)]
 pub(crate) fn prepared_formats(content: &Content, formats: &Formats) -> Vec<u32> {
@@ -792,6 +838,7 @@ unsafe fn commit(
     owner: HWND,
     blocks: Vec<(u32, Block)>,
     still_current: impl FnOnce() -> bool,
+    private: bool,
 ) -> ClipResult<()> {
     let _open = Open::acquire(owner)?;
     if !still_current() {
@@ -803,7 +850,10 @@ unsafe fn commit(
     let mut failed = false;
     for (id, mut block) in blocks {
         if SetClipboardData(id, block.0).is_null() {
-            failed = true
+            if private {
+                return Err("部分格式写入失败，未自动粘贴");
+            }
+            failed = true;
         } else {
             block.0 = std::ptr::null_mut();
         }

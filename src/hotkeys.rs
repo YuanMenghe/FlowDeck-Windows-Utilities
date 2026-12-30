@@ -7,7 +7,7 @@ mod integration;
 
 const CTRL_ALT: u32 = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
 type Chord = (u32, u32);
-type Config = [(Chord, bool); 6];
+type Config = [(Chord, bool); 7];
 const MODS: [u32; 5] = [
     MOD_NOREPEAT,
     CTRL_ALT,
@@ -48,6 +48,7 @@ fn title(i: usize) -> String {
             "Screenshot",
             "Save to SiYuan",
             "Share from SiYuan",
+            "Clean and paste",
         ][i],
     );
     format!("{name}    {}", label(CONFIG.get()[i].0))
@@ -58,8 +59,12 @@ fn path() -> Option<std::path::PathBuf> {
 }
 fn parse(s: &str) -> Option<Config> {
     let mut config = defaults();
+    let legacy = s.lines().count() == KEYS.len() - 1;
     let mut lines = s.lines();
     for (i, slot) in config.iter_mut().enumerate() {
+        if legacy && i == KEYS.len() - 1 {
+            break;
+        }
         let mut fields = lines.next()?.split('\t');
         if fields.next()?.parse::<usize>().ok()? != KEYS[i].0 {
             return None;
@@ -74,6 +79,10 @@ fn parse(s: &str) -> Option<Config> {
             return None;
         }
         *slot = (chord, on);
+    }
+    let last = KEYS.len() - 1;
+    if legacy && config[..last].contains(&config[last]) {
+        config[last].1 = false;
     }
     if lines.next().is_some()
         || config
@@ -127,13 +136,14 @@ fn save(p: &std::path::Path, old: Config, new: Config) -> std::io::Result<()> {
     }
     result
 }
-const KEYS: [(usize, u32, u32, &str); 6] = [
+const KEYS: [(usize, u32, u32, &str); 7] = [
     (1, CTRL_ALT, VK_SPACE as u32, "动作盘"),
     (2, CTRL_ALT, b'T' as u32, "窗口置顶"),
     (4, CTRL_ALT, b'S' as u32, "截图备用键"),
     (6, MOD_NOREPEAT, VK_F1 as u32, "截图主键"),
     (7, CTRL_ALT, b'N' as u32, "思源收藏"),
     (8, CTRL_ALT, b'H' as u32, "思源分享"),
+    (9, CTRL_ALT | MOD_SHIFT, b'V' as u32, "清理格式后粘贴"),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -144,8 +154,8 @@ enum Status {
 }
 thread_local! {
     static CONFIG:Cell<Config>=Cell::new(defaults());
-    static IDS:Cell<[usize;6]>=Cell::new(KEYS.map(|k|k.0));
-    static STATE_KEYS:Cell<[Status;6]>=const{Cell::new([Status::Pending;6])};
+    static IDS:Cell<[usize; 7]>=Cell::new(KEYS.map(|k|k.0));
+    static STATE_KEYS:Cell<[Status; 7]>=const{Cell::new([Status::Pending; 7])};
 }
 pub fn dispatch(raw: usize) -> usize {
     IDS.get()
@@ -173,6 +183,11 @@ pub unsafe fn start(h: HWND) {
             windows_sys::w!("FlowDeck"),
             MB_ICONWARNING,
         );
+    }
+    if !history::rich_editor::installed() {
+        let mut states = STATE_KEYS.get();
+        states[6] = Status::Off;
+        STATE_KEYS.set(states);
     }
     retry(h, false);
 }
@@ -304,7 +319,7 @@ unsafe fn retry_primary(h: HWND) -> String {
 }
 
 fn register(
-    states: &mut [Status; 6],
+    states: &mut [Status; 7],
     only: Option<usize>,
     mut bind: impl FnMut(usize, u32, u32) -> bool,
 ) {
@@ -555,7 +570,7 @@ pub(super) unsafe fn exercise_screenshot_retry(h: HWND) -> isize {
 pub unsafe fn release(h: HWND) {
     KillTimer(h, PRIMARY_RETRY);
     for (state, id) in STATE_KEYS
-        .replace([Status::Pending; 6])
+        .replace([Status::Pending; 7])
         .into_iter()
         .zip(IDS.get())
     {
@@ -566,6 +581,16 @@ pub unsafe fn release(h: HWND) {
 }
 
 pub unsafe fn edit(h: HWND, i: usize, quick: bool) {
+    if KEYS[i].0 == 9 && !history::rich_editor::installed() {
+        resident::paste_notice(
+            h,
+            language::text(
+                "请先安装富文本编辑组件并重启",
+                "Install the rich editor and restart first",
+            ),
+        );
+        return;
+    }
     if quick && i == 3 && STATE_KEYS.get()[i] == Status::Pending {
         resident::paste_notice(h, &retry_primary(h));
         return;
@@ -820,8 +845,22 @@ fn switch_conflict_persist_and_disable() {
     std::fs::remove_dir(dir).unwrap();
 }
 #[test]
+fn legacy_config_keeps_existing_assignment_when_adding_clean_paste() {
+    let mut legacy = String::new();
+    for &(id, m, k, _) in &KEYS[..6] {
+        legacy.push_str(&format!("{id}\t{m}\t{k}\t1\n"));
+    }
+    assert_eq!(parse(&legacy), Some(defaults()));
+    let (_, m, k, _) = KEYS[6];
+    let changed = legacy.replacen("1\t16387\t32", &format!("1\t{m}\t{k}"), 1);
+    let config = parse(&changed).unwrap();
+    assert_eq!(config[0], ((m, k), true));
+    assert_eq!(config[6], ((m, k), false));
+}
+
+#[test]
 fn retry_skips_disabled_and_registered_keys() {
-    let mut states = [Status::Pending; 6];
+    let mut states = [Status::Pending; 7];
     register(&mut states, None, |id, _, _| id != 7);
     states[3] = Status::Off;
     let mut attempts = vec![];
@@ -843,7 +882,7 @@ fn primary_retry_preserves_config_and_backup() {
     cfg[3].0 = (CTRL_ALT | MOD_SHIFT, VK_F11 as u32);
     cfg[2].0 = (CTRL_ALT, b'B' as u32);
     CONFIG.set(cfg);
-    let mut states = [Status::Pending; 6];
+    let mut states = [Status::Pending; 7];
     states[2] = Status::On;
     STATE_KEYS.set(states);
     unsafe {
@@ -861,7 +900,7 @@ fn primary_retry_preserves_config_and_backup() {
         assert!(active(6) && !active(4) && !active(7));
         assert_eq!(CONFIG.get(), cfg);
         assert_ne!(UnregisterHotKey(h, IDS.get()[3] as i32), 0);
-        STATE_KEYS.set([Status::Pending; 6]);
+        STATE_KEYS.set([Status::Pending; 7]);
         CONFIG.set(defaults());
     }
 }
@@ -875,7 +914,7 @@ fn recover_after_windows_conflict() {
         let key = VK_F24 as u32;
         let h = null_mut();
         assert_ne!(RegisterHotKey(h, 801, mods, key), 0);
-        let mut states = [Status::Off; 6];
+        let mut states = [Status::Off; 7];
         states[4] = Status::Pending;
         let attempt = |id, _, _| RegisterHotKey(h, id as i32, mods, key) != 0;
         register(&mut states, None, attempt);

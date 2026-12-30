@@ -161,7 +161,7 @@ pub unsafe fn run(h: HWND, path: &str) {
     SetWindowTextW(search::edit(), windows_sys::w!("项目笔记"));
     let scale = popup::dpi(h);
     let click_at = |x, y| view::px(x, scale) as isize | ((view::px(y, scale) as isize) << 16);
-    SendMessageW(h, WM_LBUTTONUP, 0, click_at(385, 118));
+    SendMessageW(h, WM_LBUTTONUP, 0, click_at(340, 117));
     assert!(draft::active());
     crate::bench::run(h, "--snapshot");
     SendMessageW(h, WM_LBUTTONUP, 0, click_at(66, 402));

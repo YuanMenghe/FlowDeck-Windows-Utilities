@@ -150,13 +150,16 @@ def current_pins(path):
 
 
 # Same ids, MOD_NOREPEAT bits and virtual keys as hotkeys.rs.
-KEY_NAMES={1:"动作盘",2:"窗口置顶",4:"截图备用键",6:"截图主键",7:"思源收藏",8:"思源分享"}
+KEY_NAMES={1:"动作盘",2:"窗口置顶",4:"截图备用键",6:"截图主键",7:"思源收藏",8:"思源分享",9:"清理格式后粘贴"}
 MOD_NAMES={16384:"",16387:"Ctrl+Alt+",16390:"Ctrl+Shift+",16389:"Alt+Shift+",16391:"Ctrl+Alt+Shift+"}
-DEFAULT_KEYS=((1,16387,32,1),(2,16387,84,1),(4,16387,83,1),(6,16384,112,1),(7,16387,78,1),(8,16387,72,1))
+DEFAULT_KEYS=((1,16387,32,1),(2,16387,84,1),(4,16387,83,1),(6,16384,112,1),(7,16387,78,1),(8,16387,72,1),(9,16391,86,1))
 
 def validate_keys(rows):
+    if type(rows) in (list,tuple) and len(rows)==6:
+        off=any(type(row) in (list,tuple) and tuple(row[1:])==DEFAULT_KEYS[-1][1:] for row in rows)
+        rows=[*rows,(*DEFAULT_KEYS[-1][:3],int(not off))]
     if type(rows) not in (list,tuple) or len(rows)!=len(KEY_NAMES):
-        raise ValueError("快捷键设置应包含六个入口。")
+        raise ValueError("快捷键设置入口数量不正确。")
     used=set()
     for expected,row in zip(KEY_NAMES,rows):
         if type(row) not in (list,tuple) or len(row)!=4 or any(type(n) is not int for n in row):

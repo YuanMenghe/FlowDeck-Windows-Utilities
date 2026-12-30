@@ -18,7 +18,11 @@ class Editor : Form {
     string input;
     uint parent;
     int result = 1;
-    Editor(string data, uint parentId) {
+    readonly bool quick;
+    protected override bool ShowWithoutActivation { get { return quick; } }
+    Editor(string data, uint parentId, bool cleanPaste) {
+        quick = cleanPaste;
+        if (quick) { ShowInTaskbar=false; Opacity=0; }
         parent = parentId;
         input = data;
         Text = "FlowDeck · 飞书文档";
@@ -75,18 +79,20 @@ class Editor : Form {
         try {
             string value=evt.TryGetWebMessageAsString();
             if(value=="ready"){
-                view.CoreWebView2.PostWebMessageAsJson(json.Serialize(input.Split('\0')));
+                var fields=input.Split('\0');
+                if(fields.Length!=2){Close();return;}
+                view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new[]{fields[0],fields[1],quick?"clean-paste":"edit"}));
                 input=null;
                 return;
             }
-            if(value=="loaded"){loaded=true;timeout.Stop();result=0;view.Focus();return;}
+            if(value=="loaded"){loaded=true;result=0;if(!quick){timeout.Stop();view.Focus();}return;}
             if(!loaded)return;
             if(value=="cancel"){Close();return;}
             var parts=json.Deserialize<string[]>(value);
-            if(parts.Length!=3 || (parts[0]!="copy" && parts[0]!="paste") || !ContainsFocus)return;
+            if(parts.Length!=3 || (parts[0]!="copy" && parts[0]!="paste") || (quick?parts[0]!="paste":!ContainsFocus))return;
             var output=Encoding.UTF8.GetBytes(string.Join("\0",parts));
-            if(output.Length>(12<<20)) {MessageBox.Show(this,"内容过大，请精简后重试。");return;}
-            AllowSetForegroundWindow(parent);
+            if(output.Length>(12<<20)) {if(quick){Close();return;}MessageBox.Show(this,"内容过大，请精简后重试。");return;}
+            if(!quick)AllowSetForegroundWindow(parent);
             using(var stream=Console.OpenStandardOutput())stream.Write(output,0,output.Length);
             Close();
         } catch {result=1;Close();}
@@ -97,8 +103,18 @@ class Editor : Form {
             Application.EnableVisualStyles();
             string data;
             using(var reader=new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false,true)))data=reader.ReadToEnd();
-            var window=new Editor(data,uint.Parse(args[0]));
-            Application.Run(window);
+            var window=new Editor(data,uint.Parse(args[0]),args.Length==2 && args[1]=="--clean-paste");
+            if(window.quick) {
+                // A transparent top-level form can still alter activation on close.
+                // Pump WebView2 on a hidden handle for one-shot formatting.
+                window.FormClosed += (sender,evt)=>Application.ExitThread();
+                var handle = window.Handle;
+                var child = window.view.Handle;
+                window.BeginInvoke(new Action(()=>window.Init(window,EventArgs.Empty)));
+                Application.Run();
+            } else {
+                Application.Run(window);
+            }
             return window.result;
         } catch {return 1;}
     }

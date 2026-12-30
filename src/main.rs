@@ -740,6 +740,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         WM_HOTKEY if matches!(w, 4 | 6) => request_capture(h, false),
         WM_HOTKEY if w == 7 => notes::collect(h, true),
         WM_HOTKEY if w == 8 => notes::launch("export", None),
+        WM_HOTKEY if w == 9 => history::rich_editor::paste_latest(h),
         WM_HOTKEY if w == 2 => {
             if GetForegroundWindow() == h {
                 let t = STATE.with_borrow(|s| s.target);

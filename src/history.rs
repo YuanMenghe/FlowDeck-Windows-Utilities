@@ -37,7 +37,7 @@ struct History {
     pos: usize,
     chosen: Option<u64>,
     first_click: Option<(HistoryClick, u64)>,
-    paste_press: Option<u64>,
+    paste_press: Option<(u64, bool)>,
     query: String,
     // Only IDs of successfully read long texts excluded by the current query.
     misses: std::collections::HashSet<u64>,
@@ -74,6 +74,7 @@ struct PendingShortcut {
     sequence: u32,
     deadline: u64,
     ready_since: Option<u64>,
+    from_editor: bool,
     #[cfg(any(feature = "slint-ui", feature = "d2d"))]
     word_image: bool,
 }
@@ -1242,7 +1243,7 @@ pub fn sync(ui: &Panel) {
                             let chars: Vec<_> = e
                                 .summary
                                 .chars()
-                                .take(if hover_index.is_some() { 0 } else { 72 })
+                                .take(if hover_index.is_some() { 0 } else { 108 })
                                 .collect();
                             for part in chars.chunks(12) {
                                 lines.push(
@@ -1589,6 +1590,17 @@ unsafe fn checked_native_paste(
 }
 
 unsafe fn paste_full(h: HWND, item: Content, formats: &crate::store::rich::Formats, before: u32) {
+    paste_to_origin(h, item, formats, before, None)
+}
+
+unsafe fn paste_to_origin(
+    h: HWND,
+    item: Content,
+    formats: &crate::store::rich::Formats,
+    before: u32,
+    editor_private: Option<bool>,
+) {
+    let from_editor = editor_private.is_some();
     #[cfg(test)]
     if crate::panel_fixture::PASTE_PROBE.with_borrow(|v| v.is_some()) {
         crate::panel_fixture::PASTE_PROBE.with_borrow_mut(|v| v.as_mut().unwrap().push(item));
@@ -1606,18 +1618,28 @@ unsafe fn paste_full(h: HWND, item: Content, formats: &crate::store::rich::Forma
     // Activation can synchronously hide history and clear its thread-local state.
     let field = PASTE_FOCUS.get();
     let original = PASTE_RANGE.get();
-    if !range_unchanged(target, field, original) {
+    if !from_editor && !range_unchanged(target, field, original) {
         update(h, |d| d.status = "原选区已变化，未复制或粘贴");
         return;
     }
-    if let Err(e) = clipio::write_paste(
-        h,
-        &item,
-        formats,
-        original.is_some_and(|r| r.is_rich()),
-        || active() && GetForegroundWindow() == h && before == GetClipboardSequenceNumber(),
-    ) {
-        update(h, |d| d.status = e);
+    let current = || {
+        active()
+            && (from_editor || GetForegroundWindow() == h)
+            && before == GetClipboardSequenceNumber()
+    };
+    let write = if editor_private == Some(true) {
+        clipio::write_private_paste(h, &item, formats, current)
+    } else {
+        clipio::write_paste(
+            h,
+            &item,
+            formats,
+            original.is_some_and(|r| r.is_rich()),
+            current,
+        )
+    };
+    if let Err(e) = write {
+        report_paste(h, e);
         return;
     }
     let seq = GetClipboardSequenceNumber();
@@ -1625,14 +1647,19 @@ unsafe fn paste_full(h: HWND, item: Content, formats: &crate::store::rich::Forma
     if ours() {
         OWN.set(seq);
     }
-    // Only activate the saved target from the still-focused history popup.
+    // The separate editor has already closed. Never redirect to whichever
+    // window happens to be active, or overwrite a changed selection.
+    if from_editor && !range_unchanged(target, field, original) {
+        report_paste(h, "已复制，原光标或选区已变化，请手动粘贴");
+        return;
+    }
     // Activation may synchronously hide the popup or change clipboard data.
     let mut uncertain = false;
     let mut refused = Some("已复制，未找到原输入位置");
     if same_target(h, target, pid)
         && visible_target(target, field)
         && ours()
-        && GetForegroundWindow() == h
+        && (from_editor || GetForegroundWindow() == h)
     {
         refused = None;
         let ready = || {
@@ -1670,8 +1697,13 @@ unsafe fn paste_full(h: HWND, item: Content, formats: &crate::store::rich::Forma
                         pid,
                         field,
                         sequence: seq,
-                        deadline: GetTickCount64().saturating_add(PASTE_FOCUS_TIMEOUT_MS),
+                        deadline: GetTickCount64().saturating_add(if from_editor {
+                            900
+                        } else {
+                            PASTE_FOCUS_TIMEOUT_MS
+                        }),
                         ready_since: None,
+                        from_editor,
                         #[cfg(any(feature = "slint-ui", feature = "d2d"))]
                         word_image: matches!(item, Content::Image { .. })
                             && word_paste::matches(target, field),
@@ -1730,7 +1762,17 @@ unsafe fn finish_shortcut(h: HWND) {
     } else {
         null_mut()
     };
-    let handoff = paste_focus(h, target, field, foreground, focus);
+    // Web-based editors may activate the frame before the document child.
+    // Only wait for an ancestor. Never redirect input to a sibling field.
+    let handoff = if pending.from_editor
+        && foreground == target
+        && !focus.is_null()
+        && IsChild(focus, field) != 0
+    {
+        PasteFocus::Waiting
+    } else {
+        paste_focus(h, target, field, foreground, focus)
+    };
     let now = GetTickCount64();
     let within_deadline = now < deadline;
     // Poll focus, never the keystroke. If attention moves to a third window,
@@ -1747,8 +1789,17 @@ unsafe fn finish_shortcut(h: HWND) {
             // The window can report its edit HWND before completing activation.
             // Also wait for the double-click's button release before typing.
             let ready_since = ready_since.unwrap_or(now);
-            if now.saturating_sub(ready_since) < PASTE_FOCUS_SETTLE_MS
+            let settle = if pending.from_editor {
+                150
+            } else {
+                PASTE_FOCUS_SETTLE_MS
+            };
+            if now.saturating_sub(ready_since) < settle
                 || GetAsyncKeyState(VK_LBUTTON as i32) < 0
+                || (pending.from_editor
+                    && [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+                        .iter()
+                        .any(|&key| GetAsyncKeyState(key as i32) < 0))
             {
                 PENDING_SHORTCUT.set(Some(PendingShortcut {
                     ready_since: Some(ready_since),
@@ -2713,7 +2764,22 @@ unsafe fn pointer_position(h: HWND, l: isize) -> (i32, i32) {
 }
 
 fn over_paste(x: i32, y: i32) -> bool {
-    (250..442).contains(&x) && (317..357).contains(&y)
+    (250..442).contains(&x) && (328..360).contains(&y)
+}
+
+fn paste_button(d: &History, x: i32) -> Option<(u64, bool)> {
+    let id = d.id()?;
+    let image =
+        d.db.as_ref()?
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)?
+            .dims
+            .is_some();
+    if !image && (330..334).contains(&x) {
+        return None;
+    }
+    Some((id, !image && x >= 334))
 }
 
 fn row_at(x: i32, y: i32) -> Option<usize> {
@@ -2857,7 +2923,7 @@ pub unsafe fn pointer_down(h: HWND, l: isize) {
     let (x, y) = pointer_position(h, l);
     let on_paste = over_paste(x, y) && !draft::active();
     DATA.with_borrow_mut(|d| {
-        d.paste_press = if on_paste { d.id() } else { None };
+        d.paste_press = if on_paste { paste_button(d, x) } else { None };
     });
     if !draft::active() {
         if let Some(id) = pinned_at(x, y) {
@@ -2913,7 +2979,7 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
                 d.status = "双击或 Enter 粘贴";
             });
         }
-    } else if inside(260, 132, 172, 125) {
+    } else if inside(260, 133, 172, 180) {
         let image = DATA.with_borrow(|d| {
             let id = d.id()?;
             if d.preview_id() != Some(id) {
@@ -2937,7 +3003,7 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
                 DATA.with_borrow_mut(|d| d.first_click = click);
             }
         }
-    } else if !double && inside(356, 105, 80, 24) && DATA.with_borrow(|d| d.preview_id() == d.id())
+    } else if !double && inside(307, 105, 66, 25) && DATA.with_borrow(|d| d.preview_id() == d.id())
     {
         let picture = DATA.with_borrow(|d| {
             let id = d.id()?;
@@ -2966,14 +3032,20 @@ pub unsafe fn pointer(h: HWND, l: isize, double: bool) {
     } else if inside(218, 58, 220, 32) {
         SetFocus(search::edit());
     } else if over_paste(x, y) {
-        if paste_press.is_some() && DATA.with_borrow(|d| d.id() == paste_press) {
-            paste(h)
+        if let Some((_, clean)) =
+            paste_press.filter(|p| DATA.with_borrow(|d| paste_button(d, x) == Some(*p)))
+        {
+            if clean {
+                rich_editor::quick_paste(h)
+            } else {
+                paste(h)
+            }
         } else {
             update(h, |d| d.status = "记录已变化，请重新点击粘贴");
         }
-    } else if inside(250, 276, 94, 32) {
+    } else if inside(375, 104, 28, 27) && DATA.with_borrow(|d| d.preview_id() == d.id()) {
         update(h, |d| d.change(0))
-    } else if inside(348, 276, 94, 32) {
+    } else if inside(408, 104, 28, 27) && DATA.with_borrow(|d| d.preview_id() == d.id()) {
         delete(h, false)
     } else if inside(16, 390, 56, 34) {
         step(h, -(ROWS_PER_PAGE as isize))
