@@ -20,6 +20,8 @@
 
 ## 标准版、完整版与组件中心
 
+公开标准版需在下述本地组装后另运行 `python -B public_standard.py target/packages INPUT`，只使用 public 子目录中的 ZIP。INPUT 下放置 python.org/ftp/python/3.13.17/amd64/ 的 core、exe、lib、tcltk 四个 MSI，确认签名属于 Python Software Foundation 后用 msiexec /a 管理解包到全新的 INPUT/files。INPUT/notices 按脚本列出的上游地址及文件名准备。脚本校验输入归档和许可摘要，重新生成内置组件清单。不得直接发布本地组装版。
+
 先用 ci.ps1 构建 Connect，再构建富文本编辑器。以下命令从同一版本的产物组装三个独立目录式 ZIP。标准版和完整版还需要本机准备与 compact-dependencies.json 完全匹配的离线组件源。
 
 ~~~powershell

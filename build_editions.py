@@ -11,14 +11,14 @@ from portable_compact import component_files
 
 ROOT = Path(__file__).resolve().parent
 
-def setup(dest, *, test=False):
+def setup(dest, *, test=False, inventory=ROOT/"compact-dependencies.json"):
     import os
     refs = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
     names = ("System.Web.Extensions", "System.Windows.Forms", "System.Drawing",
              "System.IO.Compression", "System.IO.Compression.FileSystem")
     subprocess.run([*package.csharp_compiler(), "/nologo", "/target:exe" if test else "/target:winexe", "/platform:x64",
                     "/optimize+", "/utf8output", "/codepage:65001", "/out:"+str(dest.resolve()),
-                    "/resource:"+str(ROOT/"compact-dependencies.json")+",inventory",
+                    "/resource:"+str(inventory)+",inventory",
                     *["/r:"+str(refs/(name+".dll")) for name in names],
                     str(ROOT/"src/FlowDeckSetup.cs"),
                     *(["/main:Probe",str(ROOT/"src/SetupTests.cs")] if test else [])], check=True)

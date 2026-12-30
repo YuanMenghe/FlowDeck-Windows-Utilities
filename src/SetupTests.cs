@@ -52,12 +52,18 @@ internal static partial class Setup {
             }
             using(window=new Form()){
                 Manager(null);
-                Check(labels.Count==4);
+                Check(labels.Count==5);
             }
         }
         UpdateProbe();
         if(args.Length==0)return;
-        foreach(var group in new[]{"runtime","ocr","video","pdf"}){
+        if(args.Length>3){
+            Change("xml",args[3],true);
+            Check(Group("xml").All(n=>Match(Local(n),n)));
+            Change("xml",null);
+            Check(!Group("xml").Any(n=>File.Exists(Local(n))));
+        }
+        foreach(var group in new[]{"runtime","ocr","video","pdf","xml"}){
             Change(group,args[0]);
             Check(Group(group).All(n=>Match(Local(n),n)));
         }

@@ -65,7 +65,7 @@ F1 框选后点击「识别文字」，可直接选「复制全部文字」或�
 
 点截图工具栏的翻译图标或按 T，先在本机完成 OCR。译图上悬停可看对应原文，点击文字可定位到编辑框中的译文。核对文字，选择译成中文或英文，点击发送才会通过硅基流动翻译。多行分批，行号不一致时按行重试，可能产生额外费用。截图留在本机。密钥通过当前 Windows 账户加密保存。结果窗口可修改文字、对照原图、保存译图、保存全部或选中的文字。点「应用到选区」返回原截图，按 T 在原图和译图之间切换，可继续复制、保存或贴图。连接失败后可修改原文再发送，也可点「返回截图」回到原选区继续编辑或保存。修改时请保持行数。当前窗口最多缓存 50 次成功的翻译请求，关闭后释放。
 
-需要支持 libx264 和 AAC 的 FFmpeg，放在程序旁的 tools/ffmpeg.exe 或系统 PATH。录音另需 PyAudioWPatch 0.2.12.9。系统 Python 用 `python -m pip install PyAudioWPatch==0.2.12.9`，便携包用 Windows x64 Python 3.13 执行 `python -m pip install --only-binary=:all: --target runtime PyAudioWPatch==0.2.12.9`。标准 ZIP 不附带这两个组件。
+标准版已包含 Python 3.13.17、Tk 和录音所需的 PyAudioWPatch。缺少微软 VC++ x64 运行库时，请按提示从微软官网下载并安装。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可右键托盘图标打开「组件与更新」安装。
 
 压缩包内的 `FlowDeck-Rust-notices.zip` 收录构建依赖声明。解压后查看 `index.json` 可按 Windows 工具链核对依赖版本、来源和文件指纹。它包含构建工具，不能作为静态链接清单或公开分发许可。源码包中的 `third_party/rust` 用于离线复核上游原文，构建时请保持原始换行。
 

@@ -48,7 +48,8 @@ internal static partial class Setup {
     static string[] Group(string group){
         return Files.Keys.Where(n=>group=="video"?n=="tools/ffmpeg.exe":group=="ocr"?n.StartsWith("ocr/"):
             group=="pdf"?n.StartsWith("runtime/pymupdf/")||n.StartsWith("runtime/pymupdf-")||n=="runtime/pdf-runtime.txt":
-            group=="runtime"&&n.StartsWith("runtime/")&&!n.StartsWith("runtime/pymupdf")&&n!="runtime/pdf-runtime.txt"
+            group=="xml"?n.StartsWith("runtime/lxml"):
+            group=="runtime"&&n.StartsWith("runtime/")&&!n.StartsWith("runtime/lxml")&&!n.StartsWith("runtime/pymupdf")&&n!="runtime/pdf-runtime.txt"
                 && !n.StartsWith("runtime/numpy-")&&!n.StartsWith("runtime/CTranslate2-")).ToArray();
     }
     static bool Match(string file,string name){
@@ -131,6 +132,8 @@ internal static partial class Setup {
         var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
         try{
             if(key=="video")Fetch(FFUrl,temp,180L<<20,FFHash);
+            else if(key=="xml")Fetch("https://files.pythonhosted.org/packages/44/6b/c168017b37756c556810023f65fb3cb19ee7ec2fdf06dd40801d1e7c899a/lxml-6.2.1-cp313-cp313-win_amd64.whl",
+                temp,12L<<20,"312dcab1b25318de631490c7ba849bf4fcaa93715a3f79ac1ef05c4f2835a368");
             else Fetch(PdfUrl,temp,21L<<20,PdfHash);
             Change(key,temp,true);
         }
@@ -258,14 +261,15 @@ internal static partial class Setup {
         TextAt(Version,405,16,140,36);
         TextAt(T("离线安装时选择配套完整 ZIP 即可。请先关闭正在用的工具。","Close active tools. For offline setup select the matching full ZIP."),23,58,534,32);
         int y=103;
-        foreach(var key in new[]{"runtime","video","ocr","pdf"}){
-            var title=key=="runtime"?T("办公与录音","Office & audio"):key=="video"?T("MP4 编码","MP4 encoder"):key=="ocr"?T("中英文 OCR","OCR · EN / ZH"):T("PDF 引擎","PDF engine");
+        foreach(var key in new[]{"runtime","video","ocr","pdf","xml"}){
+            var title=key=="xml"?"Word / PPT":key=="runtime"?T("办公与录音","Office & audio"):key=="video"?T("MP4 编码","MP4 encoder"):key=="ocr"?T("中英文 OCR","OCR · EN / ZH"):T("PDF 引擎","PDF engine");
             TextAt(title,24,y,126,32);labels[key]=TextAt("",152,y,92,32);
-            if(key=="video"||key=="pdf")ButtonAt(T("下载","Download"),242,y,98,()=>{
+            if(key=="video"||key=="pdf"||key=="xml")ButtonAt(T("下载","Download"),242,y,98,()=>{
                 if(!File.Exists(Local("runtime/python.exe"))){
                     status.Text=T("请先离线导入办公与录音组件。","Import the office runtime first.");return;
                 }
-                var prompt=key=="video"?T("从 GitHub 下载 GyanD FFmpeg 9.1（GPL，约 100 MB），校验后安装到 tools。","Download GyanD FFmpeg 9.1 (GPL, about 100 MB) from GitHub into tools?"):
+                var prompt=key=="xml"?T("从 PyPI 下载 lxml 6.2.1，校验后用于 Word 和 PPT 文档处理。","Download and verify lxml 6.2.1 from PyPI for Word and PPT tools?"):
+                    key=="video"?T("从 GitHub 下载 GyanD FFmpeg 9.1（GPL，约 100 MB），校验后安装到 tools。","Download GyanD FFmpeg 9.1 (GPL, about 100 MB) from GitHub into tools?"):
                     T("从 PyPI 下载 PyMuPDF 1.27.2.3（AGPL 或商业许可，约 19 MB），校验后安装到本程序。","Download PyMuPDF 1.27.2.3 from PyPI (AGPL or commercial, 19 MB)?");
                 if(Ask(prompt))Work(()=>{Download(key);return T("安装完成","Installed");},false,key);
             });
@@ -281,15 +285,15 @@ internal static partial class Setup {
                 status.Text=need=="video"?T("录屏需要 MP4 编码组件。","MP4 recording needs an encoder."):T("此操作需要 PDF 引擎。","This tool requires the PDF engine.");
             };
         }
-        status=TextAt(T("不会自动联网。更新下载到新目录，原版保留。","Updates are opt-in and use a new folder."),23,284,515,59);
+        status=TextAt(T("不会自动联网。更新下载到新目录，原版保留。","Updates are opt-in and use a new folder."),23,329,515,59);
         status.AutoEllipsis=true;
-        ButtonAt(T("校验组件","Verify"),24,356,114,()=>Work(()=>{
+        ButtonAt(T("校验组件","Verify"),24,401,114,()=>Work(()=>{
             var bad=Files.Keys.Where(n=>File.Exists(Local(n))&&!Match(Local(n),n)).ToList();
             return bad.Count==0?T("已找到的组件文件校验通过。缺项见上方。","Present files verified. Check missing items above."):
                 T("文件不匹配，已保留 · ","Unrecognized file kept · ")+bad[0];
         }));
-        ButtonAt(T("版本列表","Releases"),148,356,112,()=>Process.Start("https://github.com/"+Repo+"/releases"));
-        ButtonAt(T("检查并下载更新","Get updates"),352,356,184,()=>{
+        ButtonAt(T("版本列表","Releases"),148,401,112,()=>Process.Start("https://github.com/"+Repo+"/releases"));
+        ButtonAt(T("检查并下载更新","Get updates"),352,401,184,()=>{
             if(Ask(T("连接 GitHub，若有新版（含测试版），校验后解压到旁边的新目录。不会自动运行。","Check GitHub including betas, verify and extract alongside this version? No automatic launch.")))Work(CheckUpdate,true);
         },true);
         RefreshState();
@@ -306,8 +310,17 @@ internal static partial class Setup {
             Application.EnableVisualStyles();
             window=new Form{Text="FlowDeck",BackColor=Color.White,Font=new Font("Microsoft YaHei UI",9.5f),StartPosition=FormStartPosition.CenterScreen,
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None,AutoScroll=true,
-                ClientSize=guide?new Size(464,312):new Size(560,410)};
+                ClientSize=guide?new Size(464,312):new Size(560,455)};
             window.FormClosing+=(s,e)=>{if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
+            if(File.Exists(Local("runtime/system-vc.txt")) &&
+                new[]{"vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll"}.Any(n=>!File.Exists(Path.Combine(Environment.SystemDirectory,n)))){
+                var msg=T("录音、批量改名等功能需要微软 VC++ x64 运行库。现在打开微软官方下载页面吗？安装后重新打开相应工具即可。",
+                    "Recording and rename need Microsoft Visual C++ x64. Open Microsoft's download page? Retry the tool after installation.");
+                if(MessageBox.Show(msg,"FlowDeck",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes){
+                    try{Process.Start("https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist");}
+                    catch(System.ComponentModel.Win32Exception){MessageBox.Show("https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist");}
+                }
+            }
             if(guide)Guide(args.Contains("--offer-login"));else Manager(args.Contains("--need-video")?"video":args.Contains("--need-pdf")?"pdf":null);
             using(var g=window.CreateGraphics()){
                 float scale=g.DpiX/96f;

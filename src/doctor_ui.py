@@ -141,6 +141,10 @@ def _runtime_files(checks, bundled, current):
     checks["便携 PDF 转换"]=current
     checks["便携翻译"]=offline
     names=dict.fromkeys(PDF_FILES+(TRANSLATE_FILES if offline else ()))
+    if _exists(root/"system-vc.txt") and not offline:
+        for name in CPP_FILES:
+            names.pop(name)
+            checks["runtime/"+name]=_exists(Path(os.environ["SystemRoot"])/"System32"/name)
     expected=_inventory(root,names)
     checks["runtime/"+INVENTORY]=expected is not None
     for name in names:

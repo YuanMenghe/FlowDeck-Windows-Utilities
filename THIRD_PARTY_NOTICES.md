@@ -12,3 +12,9 @@ FlowDeck 自有代码按 [MIT 许可证](LICENSE) 发布。第三方材料保留
 | 富文本编辑 | 可选组件使用 [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3405.78)、[Marked](https://github.com/markedjs/marked)、[DOMPurify](https://github.com/cure53/DOMPurify) 及构建工具 [esbuild](https://github.com/evanw/esbuild)。构建输出附带 WebView2、Marked 和 DOMPurify 的许可文件。 |
 
 Everything、Microsoft Office、Tesseract、思源、可选云翻译等集成使用本机程序或服务接口。使用这些集成时请遵守各自的许可和服务条款。
+
+## Windows 标准版 Beta 2
+
+包内 CPython 3.13.17 取自 Python Software Foundation 的 Windows x64 发布，保留用于工具窗口的标准库子集、Tk 和扩展，使用独立的 python313._pth 搜索路径。许可见 runtime/LICENSE.txt。Python 自带的 OpenSSL、Tcl/Tk、Expat、zlib 和 bzip2 等声明见 runtime/notices 和 tcl/tk8.6。录音使用 PyAudioWPatch、PyAudio 及 PortAudio，参见 pyaudiowpatch 源文件、对应 dist-info 和 runtime/notices。Pillow、Mistune 许可单列在 runtime 下，其他 Python 依赖保留各自 dist-info 内的许可。
+
+微软 VC++ 运行库由系统提供。标准版不分发 lxml、FFmpeg、PyMuPDF、Tesseract 或翻译模型。额外下载由用户发起，各组件适用各自的许可。
