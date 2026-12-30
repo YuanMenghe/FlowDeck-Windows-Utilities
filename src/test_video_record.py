@@ -585,6 +585,22 @@ class Video(unittest.TestCase):
                 captured.append(image.getpixel((image.width//2, image.height//2)))
                 return image
             try:
+                # A mapped Tk window may still have an unpainted backing surface
+                # on the Windows runner. Require a real red frame before recording.
+                deadline = time.monotonic() + 3
+                while True:
+                    root.update()
+                    try:
+                        probe = render(identity, (32, 32))
+                    except RuntimeError as exc:
+                        if "黑屏" not in str(exc) or time.monotonic() >= deadline:
+                            raise
+                    else:
+                        if probe.getpixel((16, 16))[0] > 140:
+                            break
+                    if time.monotonic() >= deadline:
+                        self.fail("The red recording fixture did not paint")
+                    time.sleep(.02)
                 with patch.object(video,"desktop",side_effect=AssertionError("desktop")), \
                      patch.object(video,"window_frame",side_effect=observe):
                     worker.start()
@@ -615,7 +631,8 @@ class Video(unittest.TestCase):
             finally:
                 stop.set()
                 root.destroy()
-                worker.join(4)
+                if worker.ident is not None:
+                    worker.join(4)
 
     def test_screen_change(self):
         bounds = (-1920, 0, 0, 1080)
