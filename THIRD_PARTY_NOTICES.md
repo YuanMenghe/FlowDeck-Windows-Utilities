@@ -15,6 +15,8 @@ Everything、Microsoft Office、Tesseract、思源、可选云翻译等集成使
 
 ## Beta 2 之后的标准版源码构建
 
+Pillow 13.0.0 与 Mistune 3.4.0 分别随图片处理和思源网页组件按需安装。基础包保留对应许可证文本。
+
 私人迁移（cryptography、cffi、pycparser）与 Office 文档（python-docx、python-pptx、openpyxl、et_xmlfile、XlsxWriter、共享 lxml）改为用户按需安装。版本和上游下载摘要见 optional-wheels.json。各组件沿用各自许可证。
 
 ## Windows 标准版 Beta 2

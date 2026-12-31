@@ -51,12 +51,15 @@ internal static partial class Setup {
         return parts.Any(p=>n.StartsWith("runtime/"+p,StringComparison.OrdinalIgnoreCase));
     }
     static string[] Group(string group){
+        if(group=="image")return Files.Keys.Where(n=>n.StartsWith("runtime/PIL/")).ToArray();
+        if(group=="siyuan")return Files.Keys.Where(n=>n.StartsWith("runtime/mistune/")).ToArray();
         if(group=="private")return Files.Keys.Where(n=>Part(n,PrivateParts)).ToArray();
         if(group=="office")return Files.Keys.Where(n=>Part(n,OfficeParts)).ToArray();
         return Files.Keys.Where(n=>group=="video"?n=="tools/ffmpeg.exe":group=="ocr"?n.StartsWith("ocr/"):
             group=="pdf"?n.StartsWith("runtime/pymupdf/")||n.StartsWith("runtime/pymupdf-")||n=="runtime/pdf-runtime.txt":
             group=="xml"?n.StartsWith("runtime/lxml"):
             group=="runtime"&&n.StartsWith("runtime/")&&!Part(n,PrivateParts)&&!Part(n,OfficeParts)&&!n.StartsWith("runtime/lxml")&&!n.StartsWith("runtime/pymupdf")&&n!="runtime/pdf-runtime.txt"
+                && !n.StartsWith("runtime/PIL/")&&!n.StartsWith("runtime/mistune/")
                 && !n.StartsWith("runtime/numpy-")&&!n.StartsWith("runtime/CTranslate2-")).ToArray();
     }
     static bool Match(string file,string name){
@@ -82,14 +85,16 @@ internal static partial class Setup {
             }
         }
     }
+    static readonly string[] OfficeShared={"xml","image"};
+    static bool Verified(string n){return File.Exists(Local(n))&&Match(Local(n),n);}
     // Only files matching the embedded inventory can be removed. Roll back
     // completed moves if another process holds a file or storage runs out.
     static void Change(string group,string archive,bool upstream=false){
         var names=Group(group);
-        if(group=="xml"&&archive==null&&Group("office").Any(n=>File.Exists(Local(n))))
+        if(OfficeShared.Contains(group)&&archive==null&&Group("office").Any(n=>File.Exists(Local(n))))
             throw new IOException(T("请先卸载 Office 文档，仍在使用此组件。","Remove Office tools first. They use this component."));
         if(group=="office"&&archive!=null)
-            names=names.Concat(Group("xml").Where(n=>!File.Exists(Local(n))||!Match(Local(n),n))).ToArray();
+            names=names.Concat(OfficeShared.SelectMany(Group).Where(n=>!Verified(n))).ToArray();
         if(names.Length==0)throw new InvalidDataException();
         var temp=Local(".fd-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
@@ -153,7 +158,7 @@ internal static partial class Setup {
         using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("wheels")))
             specs=Json.Deserialize<Dictionary<string,string[][]>>(r.ReadToEnd());
         var groups=new List<string>{key};
-        if(key=="office"&&!Group("xml").All(n=>File.Exists(Local(n))&&Match(Local(n),n)))groups.Add("xml");
+        if(key=="office")groups.AddRange(OfficeShared.Where(g=>!Group(g).All(Verified)));
         var pendingFiles=new HashSet<string>(groups.SelectMany(Group),StringComparer.Ordinal);
         using(var output=ZipFile.Open(target,ZipArchiveMode.Create)){
             foreach(var g in groups)foreach(var spec in specs[g]){
@@ -173,7 +178,7 @@ internal static partial class Setup {
     }
     static void SaveOffline(string key,string dest){
         var names=Group(key).AsEnumerable();
-        if(key=="office")names=names.Concat(Group("xml"));
+        if(key=="office")names=names.Concat(OfficeShared.SelectMany(Group));
         var temp=dest+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             using(var z=ZipFile.Open(temp,ZipArchiveMode.Create)){
@@ -189,7 +194,7 @@ internal static partial class Setup {
     static void Download(string key){
         var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
         try{
-            if(key=="office"||key=="private"||key=="xml"){
+            if(key=="office"||key=="private"||key=="xml"||key=="image"||key=="siyuan"){
                 Wheels(key,temp,Fetch);
                 Change(key,temp);
                 return;
@@ -286,7 +291,7 @@ internal static partial class Setup {
         foreach(var pair in labels){
             var names=Group(pair.Key);
             var count=names.Count(n=>File.Exists(Local(n)));
-            bool complete=count==names.Length && (pair.Key!="office"||Group("xml").All(n=>File.Exists(Local(n))));
+            bool complete=count==names.Length && (pair.Key!="office"||OfficeShared.SelectMany(Group).All(n=>File.Exists(Local(n))));
             pair.Value.Text=complete?T("已安装","Installed"):count==0?T("未安装","Missing"):T("不完整","Partial");
         }
     }
@@ -323,8 +328,9 @@ internal static partial class Setup {
         TextAt(Version,405,16,140,36);
         TextAt(T("离线安装请选择组件包或完整包。导出仅包含程序文件。","Import a component or full ZIP. Exports contain software only."),23,58,534,32);
         int y=103;
-        foreach(var key in new[]{"runtime","private","office","xml","video","ocr","pdf"}){
+        foreach(var key in new[]{"runtime","image","private","office","siyuan","xml","video","ocr","pdf"}){
             var title=key=="private"?T("私人迁移","Private data"):key=="office"?T("Office 文档","Office tools"):
+                key=="image"?T("图片处理","Images"):key=="siyuan"?T("思源网页","SiYuan HTML"):
                 key=="xml"?T("共享 lxml","Shared lxml"):key=="runtime"?T("基础工具","Base tools"):key=="video"?T("MP4 编码","MP4 encoder"):key=="ocr"?T("中英文 OCR","OCR · EN / ZH"):T("PDF 引擎","PDF engine");
             var heading=TextAt(title,24,y,130,32);
             if(key==need)heading.ForeColor=Teal;
@@ -334,14 +340,16 @@ internal static partial class Setup {
                     status.Text=T("请先离线导入基础工具。","Import the base tools first.");return;
                 }
                 var prompt=key=="private"?T("从 PyPI 下载并校验私人迁移组件。不会上传私人数据。","Download private transfer libraries from PyPI? No personal data is sent."):
-                    key=="office"?T("从 PyPI 下载并校验 Word、Excel 和 PPT 文档组件，缺少 lxml 时一起安装。","Download Word, Excel and PPT libraries from PyPI, including lxml if missing?"):
+                    key=="image"?T("从 PyPI 下载并校验 Pillow 图片处理库，约 7 MB。","Download and verify Pillow from PyPI (7 MB)?"):
+                    key=="siyuan"?T("从 PyPI 下载并校验 Mistune，用于思源 Markdown 网页排版。","Download and verify Mistune for SiYuan HTML from PyPI?"):
+                    key=="office"?T("从 PyPI 下载并校验 Office 文档组件，自动补齐 lxml 和图片处理库。","Download Office libraries from PyPI, including missing lxml and Pillow?"):
                     key=="xml"?T("从 PyPI 下载并校验 lxml 6.2.1。","Download and verify lxml 6.2.1 from PyPI?"):
                     key=="video"?T("从 GitHub 下载 GyanD FFmpeg 9.1（GPL，约 100 MB），校验后安装到 tools。","Download GyanD FFmpeg 9.1 (GPL, about 100 MB) from GitHub into tools?"):
                     T("从 PyPI 下载 PyMuPDF 1.27.2.3（AGPL 或商业许可，约 19 MB），校验后安装到本程序。","Download PyMuPDF 1.27.2.3 from PyPI (AGPL or commercial, 19 MB)?");
                 if(Ask(prompt))Work(()=>{Download(key);return T("安装完成","Installed");},false,key);
             },key==need);
             ButtonAt(T("导入","Import"),312,y,71,()=>Install(key));
-            if(key=="private"||key=="office")ButtonAt(T("导出","Export"),387,y,71,()=>{
+            if(key=="private"||key=="office"||key=="image"||key=="siyuan")ButtonAt(T("导出","Export"),387,y,71,()=>{
                 using(var save=new SaveFileDialog{Filter="FlowDeck ZIP|*.zip",FileName="FlowDeck-"+key+"-x64.zip"}){
                     if(save.ShowDialog(window)!=DialogResult.OK)return;
                     string path=save.FileName;
@@ -352,12 +360,14 @@ internal static partial class Setup {
                 if(Ask(T("仅移除清单匹配的组件，不删除个人数据。","Remove matching component files only?")+"   "+title))
                     Work(()=>{Change(key,null);return T("已移除","Removed");});
             });
-            y+=45;
+            y+=39;
         }
         if(need!=null){
             window.Shown+=(s,e)=>{
                 status.Text=need=="private"?T("私人迁移需要加密组件。取消不会导出任何内容。","Private transfer requires encryption. Cancelling exports nothing."):
                     need=="office"?T("请安装 Office 文档组件，再继续当前操作。","Install Office tools to continue."):
+                    need=="image"?T("请安装图片处理组件，再继续当前操作。","Install Images to continue."):
+                    need=="siyuan"?T("请安装思源网页组件，再继续导出。","Install SiYuan HTML to continue."):
                     need=="xml"?T("请安装共享 lxml，再继续当前操作。","Install shared lxml to continue."):
                     need=="video"?T("录屏需要 MP4 编码组件。","MP4 recording needs an encoder."):T("此操作需要 PDF 引擎。","This tool requires the PDF engine.");
             };
@@ -392,7 +402,7 @@ internal static partial class Setup {
             Application.EnableVisualStyles();
             window=new Form{Text="FlowDeck",BackColor=Color.White,Font=new Font("Microsoft YaHei UI",9.5f),StartPosition=FormStartPosition.CenterScreen,
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None,AutoScroll=true,
-                ClientSize=guide?new Size(464,312):new Size(560,545)};
+                ClientSize=guide?new Size(464,312):new Size(560,581)};
             window.FormClosing+=(s,e)=>{if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
             if(File.Exists(Local("runtime/system-vc.txt")) &&
                 new[]{"vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll"}.Any(n=>!File.Exists(Path.Combine(Environment.SystemDirectory,n)))){
@@ -402,7 +412,7 @@ internal static partial class Setup {
                     catch(System.ComponentModel.Win32Exception){MessageBox.Show("https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist");}
                 }
             }
-            if(guide)Guide(args.Contains("--offer-login"));else Manager(new[]{"private","office","xml","video","pdf"}.FirstOrDefault(k=>args.Contains("--need-"+k)));
+            if(guide)Guide(args.Contains("--offer-login"));else Manager(new[]{"private","office","image","siyuan","xml","video","pdf"}.FirstOrDefault(k=>args.Contains("--need-"+k)));
             using(var g=window.CreateGraphics()){
                 float scale=g.DpiX/96f;
                 window.Scale(new SizeF(scale,scale));

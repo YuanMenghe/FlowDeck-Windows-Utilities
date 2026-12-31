@@ -508,6 +508,8 @@ def present(ui,client):
         from notes_ui import reading_theme
         theme=reading_theme(ui)
         def save(fmt,attachments=(),style=None,expected=None,versions=None):
+            from notes_ui import share_components
+            if not share_components(ui):return
             from ui_theme import ensure_component
             if fmt != ".zip" and not ensure_component(ui, "office"):return
             name = sharehtml.suggested_name(doc["title"])

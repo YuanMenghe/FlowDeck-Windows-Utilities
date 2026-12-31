@@ -14,6 +14,10 @@ from ui_theme import component_missing
 """
 BASE = """
 assert component_missing("private") and component_missing("office")
+assert component_missing("image") and component_missing("siyuan")
+import importlib.util
+assert all(importlib.util.find_spec(name) is None for name in ("PIL","mistune","docx","cryptography"))
+import win32api, pyaudiowpatch
 import tkinter, subprocess
 from types import SimpleNamespace
 root = tkinter.Tk()
@@ -22,6 +26,8 @@ draft = tkinter.StringVar(root, "draft")
 ui = SimpleNamespace(root=root, msg=tkinter.StringVar(root))
 subprocess.Popen = lambda *args, **kwargs: SimpleNamespace(poll=lambda:0, returncode=0)
 assert not ui_theme.ensure_component(ui, "private")
+assert not ui_theme.ensure_component(ui, "image")
+assert not notes_ui.share_components(ui)
 assert not root.attributes("-disabled") and draft.get()=="draft" and ui.msg.get()
 root.destroy()
 print("PASS isolated base, cancellation and retained draft")
@@ -34,6 +40,23 @@ key = cipher("synthetic-only", os.urandom(16))
 nonce = os.urandom(12)
 assert key.decrypt(nonce, key.encrypt(nonce, b"test", None), None)==b"test"
 print("PASS private transfer")
+"""
+SIYUAN = """
+assert not component_missing("siyuan") and component_missing("image")
+import sharehtml
+html = sharehtml.prepare("Test","# Heading",lambda _:None).output()[0]
+assert "Heading" in str(html)
+print("PASS offline SiYuan HTML without images")
+"""
+IMAGE = """
+assert not component_missing("image") and component_missing("office")
+import io
+from PIL import Image
+stream=io.BytesIO()
+Image.new("RGB",(8,8),"red").save(stream,format="PNG")
+assert notes_ui.collection_input_error("image",stream.getvalue()) is None
+assert capture_doc.preview(stream.getvalue())[1]==(8,8)
+print("PASS image collection and document preview")
 """
 OFFICE = """
 assert not component_missing("private") and not component_missing("office")
@@ -61,6 +84,8 @@ def verify(standard, extensions):
         env.update(PATH=str(Path(env["SystemRoot"])/"System32"),LOCALAPPDATA=t,
                    APPDATA=t,USERPROFILE=t,TEMP=t,TMP=t)
         for archive, test in [(standard, BASE), (extensions/"FlowDeck-private-x64.zip", PRIVATE),
+                              (extensions/"FlowDeck-siyuan-x64.zip", SIYUAN),
+                              (extensions/"FlowDeck-image-x64.zip", IMAGE),
                               (extensions/"FlowDeck-office-x64.zip", OFFICE)]:
             with ZipFile(archive) as z:
                 assert not z.testzip()

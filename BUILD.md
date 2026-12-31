@@ -20,7 +20,7 @@
 
 ## 标准版、完整版与组件中心
 
-组装公开标准版及下述两个离线 ZIP 后，用 `python -B verify_extensions.py target/packages/public/FlowDeck-Standard-x64.zip OUTPUT` 在临时目录验证取消补装、加密组件和三种 Office 文件往返。仅使用本地可信构建产物。
+组装公开标准版及下述四个离线 ZIP 后，用 `python -B verify_extensions.py target/packages/public/FlowDeck-Standard-x64.zip OUTPUT` 在临时目录验证取消补装、加密组件和三种 Office 文件往返。仅使用本地可信构建产物。
 
 [运行时依赖盘点与拆包建议](docs/python-dependencies.zh-CN.md) 列出标准包的脚本、体积和可选组件。独立录音组件可用 `cargo test --manifest-path audio/Cargo.toml --locked` 验证。若 PATH 提供 ffmpeg 和 ffprobe，另运行 `cargo test --manifest-path audio/Cargo.toml --locked multitrack -- --ignored --nocapture`，只处理合成数据。
 
@@ -35,7 +35,7 @@ python -B build_editions.py target/packages ../compact-dependencies-x64.zip
 
 标准版包含工具运行环境、录音和文档编辑，完整版额外提供私人迁移、Office 文档、lxml、FFmpeg、Tesseract 中英文数据和 PyMuPDF。两版仅供本地组装测试，未自动上传。公开分发前应更新受维护的运行时，并逐个核对组件许可、对应源码和声明。构建不会搜集个人历史、账户或设置。
 
-将 optional-wheels.json 中的 wheel 按原文件名放进 WHEELS 目录，运行 `python -B build_editions.py --test --extensions WHEELS OUTPUT`。测试在临时目录检查下载包摘要和组件文件清单，验证安装、导出、卸载、离线恢复及共享依赖保护，并在 OUTPUT 生成配套的两个离线 ZIP。不要直接把 wheel 全部解压进 runtime。
+将 optional-wheels.json 中的 wheel 按原文件名放进 WHEELS 目录，运行 `python -B build_editions.py --test --extensions WHEELS OUTPUT`。测试在临时目录检查下载包摘要和组件文件清单，验证安装、导出、卸载、离线恢复及共享依赖保护，并在 OUTPUT 生成配套的四个离线 ZIP。不要直接把 wheel 全部解压进 runtime。
 
 新组合包首次启动时可选择是否保存剪贴历史、是否登录启动。右键花瓣打开「组件与更新」，可校验、从匹配的离线包导入、卸载可选组件。FFmpeg 和 PyMuPDF 的下载由用户确认，分别从 GitHub 的 GyanD 构建和 PyPI 获取，按 SHA-256 校验。OCR 目前需要从配套完整 ZIP 导入。不同版本或已被改动的文件不会自动覆盖。
 

@@ -80,13 +80,13 @@ internal static partial class Setup {
             }
             using(window=new Form()){
                 Manager(null);
-                Check(labels.Count==7);
+                Check(labels.Count==9);
             }
         }
         UpdateProbe();
         if(args.Length==0)return;
         if(args[0]=="--online-extensions"){
-            foreach(string key in new[]{"private","xml","office"}){
+            foreach(string key in new[]{"private","xml","siyuan","office","image"}){
                 Download(key);
                 Check(Group(key).All(n=>Match(Local(n),n)));
                 Console.WriteLine("PASS verified online install: "+key);
@@ -97,7 +97,7 @@ internal static partial class Setup {
             Directory.CreateDirectory(args[2]);
             Directory.CreateDirectory(Local("runtime"));
             File.WriteAllText(Local("runtime/user.txt"),"keep");
-            foreach(string key in new[]{"private","office"}){
+            foreach(string key in new[]{"private","image","siyuan","office"}){
                 var zip=Local(key+".zip");
                 Wheels(key,zip,(url,path,limit,sha)=>{
                     File.Copy(Path.Combine(args[1],Path.GetFileName(new Uri(url).LocalPath)),path);
@@ -108,20 +108,24 @@ internal static partial class Setup {
                 SaveOffline(key,output);
                 using(var z=ZipFile.OpenRead(output))Check(z.GetEntry("runtime/user.txt")==null);
                 if(key=="office"){
-                    try{Change("xml",null);Check(false);}catch(IOException){}
+                    foreach(var shared in OfficeShared){
+                        try{Change(shared,null);Check(false);}catch(IOException){}
+                    }
                 }
                 Change(key,null);
                 Check(!Group(key).Any(n=>File.Exists(Local(n))));
                 if(key=="office"){
-                    Check(Group("xml").All(n=>Match(Local(n),n)));
-                    Change("xml",null);
+                    foreach(var shared in OfficeShared){
+                        Check(Group(shared).All(Verified));
+                        Change(shared,null);
+                    }
                 }
                 Change(key,output);
                 Check(Group(key).All(n=>Match(Local(n),n)));
                 Check(File.ReadAllText(Local("runtime/user.txt"))=="keep");
                 Console.WriteLine("PASS wheel and offline roundtrip: "+key);
             }
-            Check(Group("xml").All(n=>Match(Local(n),n)));
+            Check(OfficeShared.SelectMany(Group).All(Verified));
             return;
         }
         if(args.Length>3){
@@ -130,7 +134,7 @@ internal static partial class Setup {
             Change("xml",null);
             Check(!Group("xml").Any(n=>File.Exists(Local(n))));
         }
-        foreach(var group in new[]{"runtime","ocr","video","pdf","xml","office","private"}){
+        foreach(var group in new[]{"runtime","ocr","video","pdf","xml","image","siyuan","office","private"}){
             Change(group,args[0]);
             Check(Group(group).All(n=>Match(Local(n),n)));
         }

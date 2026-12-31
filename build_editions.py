@@ -32,6 +32,10 @@ def extension(name):
     if not name.startswith("runtime/"):
         return None
     part=name[8:].lower()
+    if part.startswith("pil/"):
+        return "image"
+    if part.startswith("mistune/"):
+        return "siyuan"
     if part.startswith(("cryptography","cffi","_cffi","pycparser")):
         return "private"
     if part.startswith(("docx","openpyxl","pptx","python_docx","python_pptx","xlsxwriter","et_xmlfile")):

@@ -209,6 +209,7 @@ def present(ui,payload):
     def run(kind,export):
         from ui_theme import ensure_component
         if not ensure_component(ui, "private"):return
+        if kind==SHOTS and not ensure_component(ui, "image"):return
         secret=password.get()
         if not secret or (export and (secret!=repeat.get() or len(secret.strip())<12)):
             ui.msg.set("请检查口令。导出需两次相同，至少 12 个字符。");return

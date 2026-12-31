@@ -8,6 +8,14 @@ if __name__ == '__main__':
 import siyuan as sy
 from ui_theme import install, tone
 
+def share_components(ui, images=True):
+    import shutil
+    from ui_theme import ensure_component
+    if not shutil.which("pandoc") and not ensure_component(ui, "siyuan"):
+        return False
+    return not images or ensure_component(ui, "image")
+
+
 def component_before_use(ui, key, resume):
     """Keep the selection and the UI loop alive while the user chooses a component."""
     import subprocess
@@ -715,6 +723,7 @@ class Window:
         theme=reading_theme(self)
 
     def prepare_review(self,client,doc,style):
+        if not share_components(self):return
         import sharehtml,note_export
         def task():
             data=client.export_selected(doc)
@@ -797,6 +806,8 @@ class Window:
                 if clear_share_preview(self):
                     self.msg.set("无法打开预览，请检查临时目录和默认浏览器。")
         def save(fmt=".html",label="分享网页",selected=(),versions=None):
+            from ui_theme import ensure_component
+            if fmt in (".docx",".pdf") and not ensure_component(self,"office"):return
             dest=filedialog.asksaveasfilename(parent=self.root,initialfile=name+fmt,
                 defaultextension=fmt,filetypes=[(label,"*"+fmt)],confirmoverwrite=False)
             if not dest:return
@@ -854,6 +865,7 @@ class Window:
         theme=reading_theme(self)
         def prepare():
             name=title.get().strip()
+            if not share_components(self, image):return
             if not name or len(name)>100 or any(ord(ch)<32 for ch in name):
                 self.msg.set("请填写 1 至 100 个字符的单行标题。")
                 return
@@ -1044,6 +1056,18 @@ class Window:
         self.button(row,"另存副本",local_copy)
 
     def start(self,mode,data=b"",url=""):
+        from ui_theme import component_missing, ensure_component
+        if (mode in ("image","quick_image","capture_translate","capture_doc","browserclip","webclip")
+                or mode.startswith("video=")) and component_missing("image"):
+            self.page("需要图片处理组件")
+            self.label("当前内容暂留在此窗口。安装后继续，关闭窗口即取消。")
+            def resume():
+                if ensure_component(self,"image"):
+                    self.start(mode,data,url)
+            row=self.row()
+            self.button(row,"安装或导入…",resume,True)
+            self.button(row,"关闭",self.close)
+            return
         if mode=="edit_selection":
             return edit_selection(self,data.decode("utf8"))
         self.collection_source={"capture":"截图选区","history":"剪贴历史","clipboard":"剪贴板","selection":"选中文字","pin":"贴图"}.get(

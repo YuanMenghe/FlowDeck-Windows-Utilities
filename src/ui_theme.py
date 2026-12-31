@@ -175,11 +175,14 @@ def component_missing(key):
     runtime = base / "runtime"
     if Path(sys.executable) != runtime / "python.exe" or not (base / "edition.txt").is_file():
         return False
+    images = ("PIL/Image.py", "PIL/_imaging.cp313-win_amd64.pyd", "PIL/ImageTk.py")
     markers = {
+        "image": images,
+        "siyuan": ("mistune/__init__.py","mistune/markdown.py"),
         "xml": ("lxml/etree.cp313-win_amd64.pyd",),
         "private": ("cryptography/hazmat/bindings/_rust.pyd", "cffi/__init__.py",
                     "_cffi_backend.cp313-win_amd64.pyd", "pycparser/__init__.py"),
-        "office": ("docx/__init__.py", "pptx/__init__.py", "openpyxl/__init__.py",
+        "office": images + ("docx/__init__.py", "pptx/__init__.py", "openpyxl/__init__.py",
                    "xlsxwriter/__init__.py", "et_xmlfile/__init__.py",
                    "lxml/etree.cp313-win_amd64.pyd"),
     }

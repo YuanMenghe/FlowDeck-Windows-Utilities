@@ -56,7 +56,7 @@ def assemble(folder, source):
         raise ValueError("Unexpected version file")
     files["runtime/versions.txt"]=b"".join(
         line for line in files["runtime/versions.txt"].splitlines(keepends=True)
-        if not extension("runtime/"+line.decode("utf8")))
+        if not line.startswith((b"Pillow ",b"Mistune ")) and not extension("runtime/"+line.decode("utf8")))
     native="runtime/native-files.json"
     files[native]=json.dumps({k:v for k,v in json.loads(files[native]).items() if "runtime/"+k not in EXCLUDE}).encode()
     for name in INPUTS:

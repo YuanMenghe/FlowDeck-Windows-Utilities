@@ -249,7 +249,7 @@ def probe(root):
     if bundled_ok and _exists(bundled.parent/"pymupdf/__init__.py"):
         checks["PyMuPDF"]=True
     checks["便携迁移组件"]=bundled_ok and all(_exists(bundled.parent/path) for path in (
-        "cryptography/hazmat/bindings/_rust.pyd","DLLs/_tkinter.pyd","PIL/Image.py"))
+        "cryptography/hazmat/bindings/_rust.pyd","DLLs/_tkinter.pyd"))
     checks.update({k:_office(k) for k in ("Word", "Excel", "PowerPoint")})
     checks.update({
         "Windows x64": sys.platform == "win32" and sys.maxsize > 2**32,
@@ -341,7 +341,7 @@ def recording_rows(checks):
     if not checks.get("FFmpeg"):
         video = "将支持 libx264 的 ffmpeg.exe 放入程序的 tools 目录，或完整解压个人整合包。GIF 可单独使用。"
     elif not all(checks.get(dep) for dep in deps):
-        video = "请恢复同版 src 和 runtime，使用系统 Python 时需安装 Tk 和 Pillow。"
+        video = "标准版在「组件与更新」安装图片处理。使用系统 Python 时需安装 Tk 和 Pillow。"
     sound = "仅检查组件。设备与麦克风权限在开始录制时确认。"
     if not checks.get("PyAudioWPatch"):
         sound = ("请恢复个人整合包的 runtime 录音组件。" if checks.get("使用便携助手")
@@ -388,7 +388,7 @@ def tasks(checks):
     task("批量重命名与文件夹预览",["Tk","rename_ui.py","tree_ui.py"],"轻量版已包含。恢复同版 runtime 和 src 目录。",env=local)
     state,guide=_siyuan_setup(checks)
     task("思源收藏与离线网页",["Tk","notes_ui.py","siyuan.py","sharehtml.py","Pillow",
-         "Mistune" if local.get("Mistune") or not local.get("Pandoc") else "Pandoc"],"轻量版已包含所需组件。"+guide,state,local)
+         "Mistune" if local.get("Mistune") or not local.get("Pandoc") else "Pandoc"],"标准版可补装图片处理和思源网页。纯文字收藏无需补装。"+guide,state,local)
     task("图片表格转 Excel",[*ocr,"scan_table.py","openpyxl"],"使用 OCR 版、文档版或完整版。图片无需 PDF 组件。")
     task("扫描 PDF 表格转 Excel",[*ocr,"PyMuPDF","scan_table.py","openpyxl"],"使用文档版或完整版。扫描数字仍需对照原页。系统 Python 优先时需在该环境补齐组件。",env=conversion)
     task("扫描 PDF 转 Word",[*ocr,"PyMuPDF","python-docx"],"使用文档版或完整版。本机 OCR 生成 DOCX，无需安装 Word。系统 Python 优先时需在该环境补齐组件。",env=conversion)
