@@ -45,11 +45,18 @@ internal static partial class Setup {
         }
         return path;
     }
+    static readonly string[] PrivateParts={"cryptography","cffi","_cffi","pycparser"};
+    static readonly string[] OfficeParts={"docx","openpyxl","pptx","python_docx","python_pptx","xlsxwriter","et_xmlfile"};
+    static bool Part(string n,string[] parts){
+        return parts.Any(p=>n.StartsWith("runtime/"+p,StringComparison.OrdinalIgnoreCase));
+    }
     static string[] Group(string group){
+        if(group=="private")return Files.Keys.Where(n=>Part(n,PrivateParts)).ToArray();
+        if(group=="office")return Files.Keys.Where(n=>Part(n,OfficeParts)).ToArray();
         return Files.Keys.Where(n=>group=="video"?n=="tools/ffmpeg.exe":group=="ocr"?n.StartsWith("ocr/"):
             group=="pdf"?n.StartsWith("runtime/pymupdf/")||n.StartsWith("runtime/pymupdf-")||n=="runtime/pdf-runtime.txt":
             group=="xml"?n.StartsWith("runtime/lxml"):
-            group=="runtime"&&n.StartsWith("runtime/")&&!n.StartsWith("runtime/lxml")&&!n.StartsWith("runtime/pymupdf")&&n!="runtime/pdf-runtime.txt"
+            group=="runtime"&&n.StartsWith("runtime/")&&!Part(n,PrivateParts)&&!Part(n,OfficeParts)&&!n.StartsWith("runtime/lxml")&&!n.StartsWith("runtime/pymupdf")&&n!="runtime/pdf-runtime.txt"
                 && !n.StartsWith("runtime/numpy-")&&!n.StartsWith("runtime/CTranslate2-")).ToArray();
     }
     static bool Match(string file,string name){
@@ -79,6 +86,10 @@ internal static partial class Setup {
     // completed moves if another process holds a file or storage runs out.
     static void Change(string group,string archive,bool upstream=false){
         var names=Group(group);
+        if(group=="xml"&&archive==null&&Group("office").Any(n=>File.Exists(Local(n))))
+            throw new IOException(T("请先卸载 Office 文档，仍在使用此组件。","Remove Office tools first. They use this component."));
+        if(group=="office"&&archive!=null)
+            names=names.Concat(Group("xml").Where(n=>!File.Exists(Local(n))||!Match(Local(n),n))).ToArray();
         if(names.Length==0)throw new InvalidDataException();
         var temp=Local(".fd-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
@@ -94,6 +105,7 @@ internal static partial class Setup {
                 var file=Local(n);
                 var old=Path.Combine(temp,"old",n);
                 var next=Path.Combine(temp,n);
+                if(archive!=null&&File.Exists(file)&&Match(file,n))continue;
                 if(File.Exists(file)){
                     Directory.CreateDirectory(Path.GetDirectoryName(old));
                     File.Move(file,old);
@@ -110,6 +122,13 @@ internal static partial class Setup {
             if(keep)throw new IOException(T("恢复未完成，备份保留在 ","Recovery incomplete. Backup: ")+temp);
             throw;
         }finally{if(!keep)Directory.Delete(temp,true);}
+        // Empty packages can otherwise appear as installed Python namespaces.
+        if(archive==null){
+            foreach(var dir in names.Select(n=>Path.GetDirectoryName(Local(n))).Distinct().OrderByDescending(d=>d.Length)){
+                if(dir==Local("runtime")||dir==Local("tools"))continue;
+                try{Directory.Delete(dir,false);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
     }
     static void Fetch(string url,string path,long limit,string digest){
         var request=(HttpWebRequest)WebRequest.Create(url);
@@ -128,12 +147,54 @@ internal static partial class Setup {
         }
         if(digest!=null && Hash(path)!=digest)throw new InvalidDataException(T("下载校验失败","Download checksum failed"));
     }
+    // Read the pinned wheels without executing pip, setup.py or any package code.
+    static void Wheels(string key,string target,Action<string,string,long,string> fetch){
+        Dictionary<string,string[][]> specs;
+        using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("wheels")))
+            specs=Json.Deserialize<Dictionary<string,string[][]>>(r.ReadToEnd());
+        var groups=new List<string>{key};
+        if(key=="office"&&!Group("xml").All(n=>File.Exists(Local(n))&&Match(Local(n),n)))groups.Add("xml");
+        var pendingFiles=new HashSet<string>(groups.SelectMany(Group),StringComparer.Ordinal);
+        using(var output=ZipFile.Open(target,ZipArchiveMode.Create)){
+            foreach(var g in groups)foreach(var spec in specs[g]){
+                var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".whl");
+                try{
+                    fetch(spec[0],tmp,16L<<20,spec[1]);
+                    using(var z=ZipFile.OpenRead(tmp))foreach(var entry in z.Entries){
+                        string n="runtime/"+entry.FullName;
+                        if(!pendingFiles.Remove(n))continue;
+                        if(entry.Length!=Convert.ToInt64(Files[n][0]))throw new InvalidDataException(n);
+                        using(var src=entry.Open())using(var dst=output.CreateEntry(n,CompressionLevel.NoCompression).Open())src.CopyTo(dst);
+                    }
+                }finally{File.Delete(tmp);}
+            }
+            if(pendingFiles.Count>0)throw new InvalidDataException(pendingFiles.First());
+        }
+    }
+    static void SaveOffline(string key,string dest){
+        var names=Group(key).AsEnumerable();
+        if(key=="office")names=names.Concat(Group("xml"));
+        var temp=dest+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var z=ZipFile.Open(temp,ZipArchiveMode.Create)){
+                foreach(string n in names){
+                    var path=Local(n);
+                    if(!File.Exists(path)||!Match(path,n))throw new IOException(T("请先安装并校验组件。","Install and verify the component first."));
+                    z.CreateEntryFromFile(path,n);
+                }
+            }
+            if(File.Exists(dest))File.Replace(temp,dest,null);else File.Move(temp,dest);
+        }finally{File.Delete(temp);}
+    }
     static void Download(string key){
         var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
         try{
+            if(key=="office"||key=="private"||key=="xml"){
+                Wheels(key,temp,Fetch);
+                Change(key,temp);
+                return;
+            }
             if(key=="video")Fetch(FFUrl,temp,180L<<20,FFHash);
-            else if(key=="xml")Fetch("https://files.pythonhosted.org/packages/44/6b/c168017b37756c556810023f65fb3cb19ee7ec2fdf06dd40801d1e7c899a/lxml-6.2.1-cp313-cp313-win_amd64.whl",
-                temp,12L<<20,"312dcab1b25318de631490c7ba849bf4fcaa93715a3f79ac1ef05c4f2835a368");
             else Fetch(PdfUrl,temp,21L<<20,PdfHash);
             Change(key,temp,true);
         }
@@ -225,7 +286,8 @@ internal static partial class Setup {
         foreach(var pair in labels){
             var names=Group(pair.Key);
             var count=names.Count(n=>File.Exists(Local(n)));
-            pair.Value.Text=count==names.Length?T("已安装","Installed"):count==0?T("未安装","Missing"):T("不完整","Partial");
+            bool complete=count==names.Length && (pair.Key!="office"||Group("xml").All(n=>File.Exists(Local(n))));
+            pair.Value.Text=complete?T("已安装","Installed"):count==0?T("未安装","Missing"):T("不完整","Partial");
         }
     }
     static string pending;
@@ -249,7 +311,7 @@ internal static partial class Setup {
         finally{busy=false;window.UseWaitCursor=false;}
     }
     static void Install(string group){
-        using(var dialog=new OpenFileDialog{Filter="FlowDeck ZIP|*.zip",Title=T("选择 FlowDeck 完整离线包","Select a FlowDeck full ZIP")}){
+        using(var dialog=new OpenFileDialog{Filter="FlowDeck ZIP|*.zip",Title=T("选择对应组件 ZIP 或完整离线包","Select a component ZIP or full offline ZIP")}){
             if(dialog.ShowDialog(window)!=DialogResult.OK)return;
             var path=dialog.FileName;
             Work(()=>{Change(group,path);return T("安装成功，请重新打开相关工具。","Installed. Reopen the tool.");},false,group);
@@ -259,22 +321,34 @@ internal static partial class Setup {
         pending=need;
         TextAt(T("组件与更新","Components and updates"),22,12,344,44,true);
         TextAt(Version,405,16,140,36);
-        TextAt(T("离线安装时选择配套完整 ZIP 即可。请先关闭正在用的工具。","Close active tools. For offline setup select the matching full ZIP."),23,58,534,32);
+        TextAt(T("离线安装请选择组件包或完整包。导出仅包含程序文件。","Import a component or full ZIP. Exports contain software only."),23,58,534,32);
         int y=103;
-        foreach(var key in new[]{"runtime","video","ocr","pdf","xml"}){
-            var title=key=="xml"?"Word / PPT":key=="runtime"?T("办公与录音","Office & audio"):key=="video"?T("MP4 编码","MP4 encoder"):key=="ocr"?T("中英文 OCR","OCR · EN / ZH"):T("PDF 引擎","PDF engine");
-            TextAt(title,24,y,126,32);labels[key]=TextAt("",152,y,92,32);
-            if(key=="video"||key=="pdf"||key=="xml")ButtonAt(T("下载","Download"),242,y,98,()=>{
-                if(!File.Exists(Local("runtime/python.exe"))){
-                    status.Text=T("请先离线导入办公与录音组件。","Import the office runtime first.");return;
+        foreach(var key in new[]{"runtime","private","office","xml","video","ocr","pdf"}){
+            var title=key=="private"?T("私人迁移","Private data"):key=="office"?T("Office 文档","Office tools"):
+                key=="xml"?T("共享 lxml","Shared lxml"):key=="runtime"?T("基础工具","Base tools"):key=="video"?T("MP4 编码","MP4 encoder"):key=="ocr"?T("中英文 OCR","OCR · EN / ZH"):T("PDF 引擎","PDF engine");
+            var heading=TextAt(title,24,y,130,32);
+            if(key==need)heading.ForeColor=Teal;
+            labels[key]=TextAt("",156,y,80,32);
+            if(key!="runtime"&&key!="ocr")ButtonAt(T("下载","Get"),236,y,72,()=>{
+                if(key!="video"&&!File.Exists(Local("runtime/python.exe"))){
+                    status.Text=T("请先离线导入基础工具。","Import the base tools first.");return;
                 }
-                var prompt=key=="xml"?T("从 PyPI 下载 lxml 6.2.1，校验后用于 Word 和 PPT 文档处理。","Download and verify lxml 6.2.1 from PyPI for Word and PPT tools?"):
+                var prompt=key=="private"?T("从 PyPI 下载并校验私人迁移组件。不会上传私人数据。","Download private transfer libraries from PyPI? No personal data is sent."):
+                    key=="office"?T("从 PyPI 下载并校验 Word、Excel 和 PPT 文档组件，缺少 lxml 时一起安装。","Download Word, Excel and PPT libraries from PyPI, including lxml if missing?"):
+                    key=="xml"?T("从 PyPI 下载并校验 lxml 6.2.1。","Download and verify lxml 6.2.1 from PyPI?"):
                     key=="video"?T("从 GitHub 下载 GyanD FFmpeg 9.1（GPL，约 100 MB），校验后安装到 tools。","Download GyanD FFmpeg 9.1 (GPL, about 100 MB) from GitHub into tools?"):
                     T("从 PyPI 下载 PyMuPDF 1.27.2.3（AGPL 或商业许可，约 19 MB），校验后安装到本程序。","Download PyMuPDF 1.27.2.3 from PyPI (AGPL or commercial, 19 MB)?");
                 if(Ask(prompt))Work(()=>{Download(key);return T("安装完成","Installed");},false,key);
+            },key==need);
+            ButtonAt(T("导入","Import"),312,y,71,()=>Install(key));
+            if(key=="private"||key=="office")ButtonAt(T("导出","Export"),387,y,71,()=>{
+                using(var save=new SaveFileDialog{Filter="FlowDeck ZIP|*.zip",FileName="FlowDeck-"+key+"-x64.zip"}){
+                    if(save.ShowDialog(window)!=DialogResult.OK)return;
+                    string path=save.FileName;
+                    Work(()=>{SaveOffline(key,path);return T("组件包已导出，不含个人数据。","Exported software only.");});
+                }
             });
-            ButtonAt(T("离线安装","Import"),350,y,91,()=>Install(key));
-            if(key!="runtime")ButtonAt(T("卸载","Remove"),451,y,85,()=>{
+            if(key!="runtime")ButtonAt(T("卸载","Remove"),462,y,80,()=>{
                 if(Ask(T("仅移除清单匹配的组件，不删除个人数据。","Remove matching component files only?")+"   "+title))
                     Work(()=>{Change(key,null);return T("已移除","Removed");});
             });
@@ -282,18 +356,21 @@ internal static partial class Setup {
         }
         if(need!=null){
             window.Shown+=(s,e)=>{
-                status.Text=need=="video"?T("录屏需要 MP4 编码组件。","MP4 recording needs an encoder."):T("此操作需要 PDF 引擎。","This tool requires the PDF engine.");
+                status.Text=need=="private"?T("私人迁移需要加密组件。取消不会导出任何内容。","Private transfer requires encryption. Cancelling exports nothing."):
+                    need=="office"?T("请安装 Office 文档组件，再继续当前操作。","Install Office tools to continue."):
+                    need=="xml"?T("请安装共享 lxml，再继续当前操作。","Install shared lxml to continue."):
+                    need=="video"?T("录屏需要 MP4 编码组件。","MP4 recording needs an encoder."):T("此操作需要 PDF 引擎。","This tool requires the PDF engine.");
             };
         }
-        status=TextAt(T("不会自动联网。更新下载到新目录，原版保留。","Updates are opt-in and use a new folder."),23,329,515,59);
+        status=TextAt(T("不会自动联网。更新下载到新目录，原版保留。","Updates are opt-in and use a new folder."),23,y,515,59);
         status.AutoEllipsis=true;
-        ButtonAt(T("校验组件","Verify"),24,401,114,()=>Work(()=>{
+        ButtonAt(T("校验组件","Verify"),24,y+72,114,()=>Work(()=>{
             var bad=Files.Keys.Where(n=>File.Exists(Local(n))&&!Match(Local(n),n)).ToList();
             return bad.Count==0?T("已找到的组件文件校验通过。缺项见上方。","Present files verified. Check missing items above."):
                 T("文件不匹配，已保留 · ","Unrecognized file kept · ")+bad[0];
         }));
-        ButtonAt(T("版本列表","Releases"),148,401,112,()=>Process.Start("https://github.com/"+Repo+"/releases"));
-        ButtonAt(T("检查并下载更新","Get updates"),352,401,184,()=>{
+        ButtonAt(T("版本列表","Releases"),148,y+72,112,()=>Process.Start("https://github.com/"+Repo+"/releases"));
+        ButtonAt(T("检查并下载更新","Get updates"),352,y+72,184,()=>{
             if(Ask(T("连接 GitHub，若有新版（含测试版），校验后解压到旁边的新目录。不会自动运行。","Check GitHub including betas, verify and extract alongside this version? No automatic launch.")))Work(CheckUpdate,true);
         },true);
         RefreshState();
@@ -315,18 +392,17 @@ internal static partial class Setup {
             Application.EnableVisualStyles();
             window=new Form{Text="FlowDeck",BackColor=Color.White,Font=new Font("Microsoft YaHei UI",9.5f),StartPosition=FormStartPosition.CenterScreen,
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None,AutoScroll=true,
-                ClientSize=guide?new Size(464,312):new Size(560,455)};
+                ClientSize=guide?new Size(464,312):new Size(560,545)};
             window.FormClosing+=(s,e)=>{if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
             if(File.Exists(Local("runtime/system-vc.txt")) &&
                 new[]{"vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll"}.Any(n=>!File.Exists(Path.Combine(Environment.SystemDirectory,n)))){
-                var msg=T("录音、批量改名等功能需要微软 VC++ x64 运行库。现在打开微软官方下载页面吗？安装后重新打开相应工具即可。",
-                    "Recording and rename need Microsoft Visual C++ x64. Open Microsoft's download page? Retry the tool after installation.");
+                var msg=T("批量改名等工具需要微软 VC++ x64 运行库。打开微软官方下载页面吗？","Some tools need Microsoft Visual C++ x64. Open Microsoft's download page?");
                 if(MessageBox.Show(msg,"FlowDeck",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes){
                     try{Process.Start("https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist");}
                     catch(System.ComponentModel.Win32Exception){MessageBox.Show("https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist");}
                 }
             }
-            if(guide)Guide(args.Contains("--offer-login"));else Manager(args.Contains("--need-video")?"video":args.Contains("--need-pdf")?"pdf":null);
+            if(guide)Guide(args.Contains("--offer-login"));else Manager(new[]{"private","office","xml","video","pdf"}.FirstOrDefault(k=>args.Contains("--need-"+k)));
             using(var g=window.CreateGraphics()){
                 float scale=g.DpiX/96f;
                 window.Scale(new SizeF(scale,scale));

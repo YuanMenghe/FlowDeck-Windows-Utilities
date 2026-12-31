@@ -1,6 +1,6 @@
 # FlowDeck 的 Python 依赖与可选组件
 
-适用于原生录音改造后的标准版源码。官网 Beta 2 的录音仍由 Python 调度。本文给出拆包建议，尚未调整下载包的功能分组。
+适用于原生录音改造后的标准版源码。官网 Beta 2 的录音仍由 Python 调度。下表保留拆分前的体积基线，私人迁移和 Office 文档已改为按需安装。
 
 ## 哪些操作可以独立运行
 
@@ -15,9 +15,9 @@
 |CPython、标准库、原生 DLL 和其余公共文件|9.60|27.34|与 Tk 共享，最后再拆|
 |Tk / Tcl|2.45|6.51|保留，现有编辑窗口依赖|
 |Pillow|6.78|14.15|候选图像扩展，多个入口共用，先保证缺件提示和恢复|
-|cryptography、cffi、pycparser|3.83|10.95|优先评估私人迁移扩展，导入和导出一起提供|
+|cryptography、cffi、pycparser|3.83|10.95|私人迁移扩展，导入和导出一起提供|
 |pywin32|1.15|3.48|保留，资源管理器预填、Office 自动化需要|
-|docx、pptx、openpyxl、et_xmlfile、xlsxwriter|1.03|4.35|可按文档类型和 lxml 一起装|
+|docx、pptx、openpyxl、et_xmlfile、xlsxwriter|1.03|4.35|Office 文档扩展，安装时补齐共享 lxml|
 |PyAudioWPatch|0.09|0.24|保留为录屏的设备兼容后备|
 |Mistune|0.06|0.20|可随思源模块走，单独下载收益小|
 |应用 Python 源码|0.43|1.32|随主程序做版本匹配，避免只升级脚本|
@@ -32,7 +32,7 @@
 |动作盘编辑、拖放和选中文本处理|layout_ui、layout_drop、slot_grid、text_flow|保留。使用已有动作和修改布局是不同路径|
 |批量重命名、目录高级导出及旧版选区|rename_ui、tree_ui、selection、pywin32|保留原有可撤销编辑、异常恢复和选区保护|
 |程序设置、依赖检查、普通配置迁移|doctor_ui、portable_ui|保留。检查组件缺失的入口需能独立启动|
-|私人剪贴历史、截图与贴图导入导出|private_history、visual_transfer、cryptography、Pillow|首批候选。离线换机必须能预取，禁止缺件时退回明文|
+|私人剪贴历史、截图与贴图导入导出|private_history、visual_transfer、cryptography、Pillow|加密库按需安装，可预先导出离线组件，缺件时不退回明文|
 |录屏、录屏声音、录制后处理|video_record、app_audio、Pillow、PyAudioWPatch、FFmpeg|和动作盘录音分离。MP4 已可按需安装编码器，保留录屏的共享采集接口|
 |飞书通知与虚拟副屏|desktop_ui、vdd、FeishuBanner.exe|专用扩展候选，状态与提权逻辑一起验收|
 |思源及网页收藏、检索和导出|siyuan、note_import、note_export、note_search、webclip_ui、sharehtml、result_note、Mistune|按需加载网络和导出功能。密钥只留本机|

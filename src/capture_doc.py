@@ -55,6 +55,9 @@ def present(ui,data):
     thumb.pack()
     ui.label(f"{width} × {height} 像素  ·  本机识别，包含当前选区和已完成的批注")
     support=convert_local.requirements(".png")
+    from ui_theme import offer_office, component_missing
+    if component_missing("office"):
+        offer_office(ui, ui.row(), lambda:present(ui,data))
     formats=[ext for ext in FORMATS if ext in support and not support[ext]]
     if not formats:
         ui.label("未检测到完整识别组件，请使用 OCR 版或离线整合版。")

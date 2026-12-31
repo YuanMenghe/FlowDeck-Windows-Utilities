@@ -21,7 +21,8 @@ pub fn helper_python(base: &Path, mode: &str) -> Option<PathBuf> {
             && (base.join("edition.txt").is_file()
                 || base.join("runtime/pymupdf/__init__.py").is_file()))
         || (matches!(mode, "scan_table" | "capture_doc")
-            && base.join("runtime/openpyxl/__init__.py").is_file())
+            && (base.join("edition.txt").is_file()
+                || base.join("runtime/openpyxl/__init__.py").is_file()))
         || matches!(
             mode,
             "portable"

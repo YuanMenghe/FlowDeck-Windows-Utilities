@@ -508,6 +508,8 @@ def present(ui,client):
         from notes_ui import reading_theme
         theme=reading_theme(ui)
         def save(fmt,attachments=(),style=None,expected=None,versions=None):
+            from ui_theme import ensure_component
+            if fmt != ".zip" and not ensure_component(ui, "office"):return
             name = sharehtml.suggested_name(doc["title"])
             path = filedialog.asksaveasfilename(parent=ui.root, initialfile=name+fmt,defaultextension=fmt,
                 filetypes=[(CHOICES[fmt],"*"+fmt)],confirmoverwrite=False)

@@ -1057,6 +1057,8 @@ def present(ui):
         allowed=ext in draft.SCANS and ".docx" in draft.scan_local.available(ext)
         template.configure(state="normal" if allowed else "disabled")
     source.bind("<KeyRelease>",output_state)
+    from ui_theme import offer_office
+    offer_office(ui, row, output_state)
     source.bind("<FocusOut>",output_state)
     source.bind("<<Paste>>",lambda _:ui.root.after_idle(output_state))
     output_state()

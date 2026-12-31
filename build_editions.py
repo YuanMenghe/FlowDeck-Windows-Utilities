@@ -19,6 +19,7 @@ def setup(dest, *, test=False, inventory=ROOT/"compact-dependencies.json"):
     subprocess.run([*package.csharp_compiler(), "/nologo", "/target:exe" if test else "/target:winexe", "/platform:x64",
                     "/optimize+", "/utf8output", "/codepage:65001", "/out:"+str(dest.resolve()),
                     "/resource:"+str(inventory)+",inventory",
+                    "/resource:"+str(ROOT/"optional-wheels.json")+",wheels",
                     *["/r:"+str(refs/(name+".dll")) for name in names],
                     str(ROOT/"src/FlowDeckSetup.cs"),
                     str(ROOT/"src/FolderPreview.cs"),
@@ -26,6 +27,18 @@ def setup(dest, *, test=False, inventory=ROOT/"compact-dependencies.json"):
 
 def basic(name):
     return name.startswith("runtime/") and not name.startswith(("runtime/pymupdf", "runtime/pdf-runtime", "runtime/numpy-", "runtime/CTranslate2-"))
+
+def extension(name):
+    if not name.startswith("runtime/"):
+        return None
+    part=name[8:].lower()
+    if part.startswith(("cryptography","cffi","_cffi","pycparser")):
+        return "private"
+    if part.startswith(("docx","openpyxl","pptx","python_docx","python_pptx","xlsxwriter","et_xmlfile")):
+        return "office"
+    if part.startswith("lxml"):
+        return "xml"
+    return None
 
 def build(folder, components):
     base=folder/"FlowDeck-Windows-x64.zip"
@@ -42,7 +55,7 @@ def build(folder, components):
                     dst.writestr(n,src.read(n))
                 dst.writestr("edition.txt", edition)
                 for n,data in component_files(components):
-                    if basic(n) or edition=="Full":
+                    if (basic(n) and not extension(n)) or edition=="Full":
                         dst.writestr(n,data)
             package.audit_archive(output)
             with ZipFile(output) as z:
@@ -60,7 +73,7 @@ def check(inputs):
         (root / "tools").mkdir()
         exe = root / "tools/probe.exe"
         setup(exe, test=True)
-        args=[f if f=="--tree-worker" else Path(f).resolve() for f in inputs]
+        args=[f if f in ("--tree-worker","--extensions","--online-extensions") else Path(f).resolve() for f in inputs]
         subprocess.run([exe, *args], cwd=root, check=True, timeout=120)
 
 if __name__=="__main__":

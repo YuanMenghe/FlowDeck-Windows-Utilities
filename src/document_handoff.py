@@ -334,6 +334,8 @@ def handoff_ui(ui):
         review.configure(state="normal" if last and last[1].suffix.lower() in OFFICE_ROOTS else "disabled")
     def check():
         if not last:return
+        from ui_theme import ensure_component
+        if not ensure_component(ui, "xml"):return
         folder,original,bilingual=last
         ui.run(lambda:review_document(Path(folder),original,bilingual),
                lambda text:messagebox.showinfo("上次送译 · "+original.name,text,parent=ui.root),

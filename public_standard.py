@@ -5,7 +5,7 @@ import json
 import sys
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
-from build_editions import ROOT, setup, basic
+from build_editions import ROOT, setup, basic, extension
 from package import audit_archive
 
 # /ftp/python/3.13.17/amd64/ at www.python.org
@@ -41,7 +41,7 @@ def assemble(folder, source):
     with ZipFile(old) as z:
         files={}
         for key,(size,sha) in inventory.items():
-            if not basic(key) or key in EXCLUDE or key.startswith("runtime/lxml"):
+            if not basic(key) or key in EXCLUDE or extension(key):
                 continue
             b=z.read(key)
             if len(b)!=size or digest(b)!=sha:
@@ -54,6 +54,9 @@ def assemble(folder, source):
     files["runtime/versions.txt"]=files["runtime/versions.txt"].replace(b"CPython 3.13.1\n",b"CPython 3.13.17\n")
     if files["runtime/versions.txt"].splitlines()[0]!=b"CPython 3.13.17":
         raise ValueError("Unexpected version file")
+    files["runtime/versions.txt"]=b"".join(
+        line for line in files["runtime/versions.txt"].splitlines(keepends=True)
+        if not extension("runtime/"+line.decode("utf8")))
     native="runtime/native-files.json"
     files[native]=json.dumps({k:v for k,v in json.loads(files[native]).items() if "runtime/"+k not in EXCLUDE}).encode()
     for name in INPUTS:

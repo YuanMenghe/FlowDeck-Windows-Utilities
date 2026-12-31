@@ -427,9 +427,9 @@ def describe(checks):
     add("助手目录", [s+".py" for s in HELPERS], "从同版压缩包恢复 src，不要混用旧版脚本。")
     private=["便携迁移组件"] if checks.get("便携迁移组件") else ["Tk","cryptography"]
     add("私人剪贴历史迁移",[*private,"private_history.py","FlowDeck.exe"],
-        "可选安装 python -m pip install cryptography。恢复前退出托盘，目标历史必须为空。")
+        "标准版在「组件与更新」补装私人迁移。恢复前退出托盘，目标历史必须为空。")
     add("截图与贴图迁移",[*private,"visual_transfer.py","private_history.py","FlowDeck.exe"],
-        "安装 cryptography，文件截图另需 Pillow。请在正在运行的托盘中恢复贴图。")
+        "标准版补装私人迁移，文件截图另需 Pillow。请在正在运行的托盘中恢复贴图。")
     add("Python 与 Tk", ["Python 解释器","Python 同环境","Python 3.13","Tk"],
         "建议 Python 3.13 x64，勾选 Tcl/Tk 和 PATH。检测以当前解释器为准，若不一致请在程序目录使用 PATH 首个 python.exe 复查。")
     add("布局、迁移与重命名", ["Tk","layout_ui.py","portable_ui.py","tree_ui.py","rename_ui.py"],
@@ -450,7 +450,7 @@ def describe(checks):
     add("云端识字（可选）", ["PowerShell"], "按需配置 OCR_SPACE_API_KEY 后重新启动。本检查不读取密钥，不测试额度。", AUTH)
     rows.append(_capture_cloud(checks))
     add("扫描件输入", ["Pillow","PyMuPDF","Tesseract","eng","chi_sim"], "python -m pip install Pillow PyMuPDF。纯图片不需要 PyMuPDF，带文本层的 PDF 可不使用 OCR。")
-    add("扫描件输出", ["python-docx","python-pptx","openpyxl"], "python -m pip install python-docx python-pptx openpyxl。可按目标格式选装，不影响 Markdown 输出。")
+    add("扫描件输出", ["python-docx","python-pptx","openpyxl"], "标准版在「组件与更新」补装 Office 文档，不影响 Markdown 输出。")
     add("翻译运行库", ["CTranslate2","SentencePiece"], "python -m pip install ctranslate2 sentencepiece。完整包内置的 SentencePiece 限 Python 3.13 x64。")
     add("本地模型", ["英译中","中译英"], "复制完整版 translation 和其下的 zh-en 目录。自检不启动翻译。")
     add("截图双语翻译", ["Pillow","Tesseract","eng","chi_sim","CTranslate2","SentencePiece","英译中","中译英"],

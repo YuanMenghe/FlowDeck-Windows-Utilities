@@ -207,6 +207,8 @@ def present(ui,payload):
     ui.label("重复口令（仅导出需要）")
     repeat=ui.entry(hide=True)
     def run(kind,export):
+        from ui_theme import ensure_component
+        if not ensure_component(ui, "private"):return
         secret=password.get()
         if not secret or (export and (secret!=repeat.get() or len(secret.strip())<12)):
             ui.msg.set("请检查口令。导出需两次相同，至少 12 个字符。");return

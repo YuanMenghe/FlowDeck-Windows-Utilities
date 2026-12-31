@@ -402,6 +402,13 @@ def page_map(editor):
 
 
 def present(ui,data,*,document=None,new_tables=()):
+    from ui_theme import component_missing, offer_office
+    if component_missing("office"):
+        ui.page("提取表格")
+        ui.label("表格预览与 Excel 导出需要 Office 文档组件。")
+        offer_office(ui, ui.row(), lambda:present(ui,data,document=document,new_tables=new_tables))
+        ui.button(ui.row(),"关闭",ui.close)
+        return
     ui.root.title("FlowDeck   ·   "+("文档提表" if document else "截图提表"))
     ui.frame.winfo_children()[0].configure(text="FLOWDECK    /    本机识别")
     ui.page("正在识别表格")

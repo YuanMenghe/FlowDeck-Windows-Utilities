@@ -224,6 +224,8 @@ class Conversion:
         header=ui.row()
         ttk.Label(header,text="仅在本机转换，重名自动加序号。").pack(side="left",padx=(0,16))
         ui.button(header,"Word 另存无密码副本…",self.word_copy)
+        from ui_theme import offer_office
+        offer_office(ui, header, self.plan)
         line=ui.row()
         ttk.Label(line,text="保存到").pack(side="left",padx=(0,8))
         self.where=ttk.Combobox(line,values=MODES,state="readonly",width=10)

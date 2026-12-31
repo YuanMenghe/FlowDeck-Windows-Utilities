@@ -1129,6 +1129,8 @@ def present(ui):
         ui.button(row, "导入并预览", attempt(lambda: choose(False)))
         ui.button(row, "恢复备份", attempt(lambda: choose(True)))
         def private():
+            from ui_theme import ensure_component
+            if not ensure_component(ui, "private"):return
             import private_history
             private_history.present(ui,attempt(home))
         ui.button(row, "私人历史…", private)
@@ -1149,6 +1151,8 @@ def present(ui):
         ui.button(row,"保存到程序旁",attempt(save_next_to_app))
         ui.button(row,"预览随包配置",attempt(preview_sidecar))
         def rules():
+            from ui_theme import ensure_component
+            if not ensure_component(ui, "private"):return
             import private_history
             private_history.present_rules(ui,attempt(home))
         ui.button(row,"改名规则…",rules)

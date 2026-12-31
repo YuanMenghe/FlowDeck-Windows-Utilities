@@ -168,6 +168,66 @@ _PALETTE={value:target for target,values in (
     ("#58482b","#fff0c4"),
 ) for value in values.split()}
 
+def component_missing(key):
+    import sys
+    from pathlib import Path
+    base = Path(__file__).resolve().parent.parent
+    runtime = base / "runtime"
+    if Path(sys.executable) != runtime / "python.exe" or not (base / "edition.txt").is_file():
+        return False
+    markers = {
+        "xml": ("lxml/etree.cp313-win_amd64.pyd",),
+        "private": ("cryptography/hazmat/bindings/_rust.pyd", "cffi/__init__.py",
+                    "_cffi_backend.cp313-win_amd64.pyd", "pycparser/__init__.py"),
+        "office": ("docx/__init__.py", "pptx/__init__.py", "openpyxl/__init__.py",
+                   "xlsxwriter/__init__.py", "et_xmlfile/__init__.py",
+                   "lxml/etree.cp313-win_amd64.pyd"),
+    }
+    return any(not (runtime / name).is_file() for name in markers[key])
+
+
+def ensure_component(ui, key):
+    """Keep the caller and its draft alive while the component manager runs."""
+    import importlib, subprocess, tkinter
+    from pathlib import Path
+    if not component_missing(key):
+        return True
+    base = Path(__file__).resolve().parent.parent
+    try:
+        child = subprocess.Popen([str(base / "tools/FlowDeckSetup.exe"), "--need-" + key], cwd=base)
+    except OSError:
+        ui.msg.set("无法打开组件管理器，请检查程序目录。")
+        return False
+    done = tkinter.BooleanVar(master=ui.root)
+    def poll():
+        if child.poll() is None:
+            ui.root.after(200, poll)
+        else:
+            done.set(True)
+    ui.root.attributes("-disabled", True)
+    try:
+        ui.root.after(100, poll)
+        ui.root.wait_variable(done)
+    finally:
+        ui.root.attributes("-disabled", False)
+        ui.root.lift()
+    importlib.invalidate_caches()
+    if child.returncode != 20 or component_missing(key):
+        ui.msg.set("组件尚未就绪，已保留当前内容。")
+        return False
+    ui.msg.set("")
+    return True
+
+
+def offer_office(ui, parent, refresh):
+    if component_missing("office"):
+        def install_office():
+            if ensure_component(ui, "office"):
+                button.pack_forget()
+                refresh()
+        button = ui.button(parent, "补装 Office…", install_office)
+
+
 def tone(value):
     return _PALETTE.get(value,value) if DARK else value
 

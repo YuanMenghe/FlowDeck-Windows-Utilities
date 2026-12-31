@@ -1221,6 +1221,8 @@ def edit_selection(ui,original,office=None,*,browser=False):
     ui.button(tools,"译为英文",lambda:translate("en"))
     ui.button(tools,"恢复原文",lambda:translated(original))
     def improve():
+        from ui_theme import ensure_component
+        if not ensure_component(ui, "xml"):return
         import translate_ui
         translate_ui.edit_draft(ui,current,translated)
     ui.button(tools,"AI 校对 / 改写",improve)
