@@ -1,11 +1,85 @@
 use super::*;
 use std::{
-    io::Read,
+    io::{Read, Write},
     os::windows::process::CommandExt,
     process::{Child, Command, Stdio},
 };
 const CLICK: u32 = WM_APP + 942;
 const POLL: usize = 0xfe72;
+#[cfg(any(feature = "slint-ui", feature = "d2d"))]
+pub(super) unsafe fn choose_directory(h: HWND) {
+    let owner = h as usize;
+    std::thread::spawn(move || unsafe {
+        use windows::Win32::System::Com::*;
+        let result = CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+            .ok()
+            .and_then(|_| {
+                let r = pick_directory();
+                CoUninitialize();
+                r
+            });
+        if result.is_err() {
+            MessageBoxW(
+                owner as _,
+                windows_sys::w!("无法保存录音目录设置。"),
+                windows_sys::w!("FlowDeck"),
+                MB_OK | MB_ICONWARNING,
+            );
+        }
+    });
+}
+#[cfg(not(any(feature = "slint-ui", feature = "d2d")))]
+pub(super) unsafe fn choose_directory(_: HWND) {
+    notes::launch("audio_directory", None)
+}
+#[cfg(any(feature = "slint-ui", feature = "d2d"))]
+unsafe fn pick_directory() -> windows::core::Result<()> {
+    use std::{fs, path::PathBuf};
+    use windows::{
+        core::{w, HSTRING},
+        Win32::{System::Com::*, UI::Shell::*},
+    };
+    let config =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(windows::Win32::Foundation::E_FAIL)?)
+            .join("FlowDeck");
+    let file = config.join("audio-directory.txt");
+    let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+    picker.SetOptions(
+        FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT,
+    )?;
+    picker.SetTitle(w!("FlowDeck · 录音保存位置（下次录音生效）"))?;
+    if let Ok(path) = fs::read_to_string(&file) {
+        if let Ok(folder) =
+            SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path.trim()), None)
+        {
+            let _ = picker.SetFolder(&folder);
+        }
+    }
+    if let Err(e) = picker.Show(None) {
+        if e.code().0 as u32 == 0x800704c7 {
+            return Ok(());
+        }
+        return Err(e);
+    }
+    let item = picker.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+    let path = item.to_string();
+    CoTaskMemFree(Some(item.0.cast()));
+    let path = path?;
+    fs::create_dir_all(&config)?;
+    let pending = config.join(format!(
+        "audio-{}-{}.tmp",
+        std::process::id(),
+        windows_sys::Win32::System::Threading::GetCurrentThreadId()
+    ));
+    let mut fd = fs::File::create_new(&pending)?;
+    let result = fd.write_all(path.as_bytes()).and_then(|_| fd.sync_all());
+    drop(fd);
+    if let Err(e) = result.and_then(|_| fs::rename(&pending, file)) {
+        let _ = fs::remove_file(pending);
+        return Err(e.into());
+    }
+    Ok(())
+}
 thread_local! {static JOB:std::cell::RefCell<Option<Child>>=const{std::cell::RefCell::new(None)};}
 
 unsafe fn indicator(h: HWND, op: u32) -> bool {
@@ -101,33 +175,27 @@ pub(super) unsafe fn toggle(h: HWND) {
         return;
     };
     let dir = exe.parent().unwrap();
-    if !dir.join("tools/flowdeck-audio.exe").is_file() || !dir.join("src/app_audio.py").is_file() {
+    let helper = dir.join("tools/flowdeck-audio.exe");
+    if !helper.is_file() {
         resident::paste_notice(h, "录音组件缺失，请检查更新包。");
         return;
     }
-    let Some(python) = startup::helper_python(dir, "audio") else {
-        resident::paste_notice(
-            h,
-            "录音需要 Python 3.13，请安装并添加到 PATH，或使用便携版。",
-        );
-        return;
-    };
     if !indicator(h, NIM_ADD) || SetTimer(h, POLL, 350, None) == 0 {
         indicator(h, NIM_DELETE);
         resident::paste_notice(h, "无法显示录音标识，未开始录音。");
         return;
     }
-    let script = "src/app_audio.py";
+    let mode = "--quick";
     #[cfg(test)]
-    let script = if tests::ISOLATED.get() {
-        "silent_worker.py"
+    let mode = if tests::ISOLATED.get() {
+        "--synthetic-tray"
     } else {
-        script
+        mode
     };
-    let mut command = Command::new(python);
+    let mut command = Command::new(helper);
     command
         .current_dir(dir)
-        .args(["-I", "-B", "-X", "utf8", script, "--quick"])
+        .arg(mode)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -139,7 +207,17 @@ pub(super) unsafe fn toggle(h: HWND) {
         command.stderr(log);
     }
     match command.spawn() {
-        Ok(c) => {
+        Ok(mut c) => {
+            if c.stdin
+                .as_mut()
+                .is_none_or(|pipe| pipe.write_all(&[1]).is_err())
+            {
+                let _ = c.kill();
+                let _ = c.wait();
+                shutdown(h);
+                resident::paste_notice(h, "录音组件未能启动。");
+                return;
+            }
             JOB.replace(Some(c));
         }
         Err(_) => {
@@ -249,7 +327,7 @@ mod tests {
             root,
             std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
         );
-        assert!(root.join("silent_worker.py").is_file() && !root.join("ready").exists());
+        assert!(root.join("native-test.marker").is_file() && !root.join("ready").exists());
         unsafe {
             let old = GetThreadDesktop(windows_sys::Win32::System::Threading::GetCurrentThreadId());
             let name: Vec<u16> = format!("FlowDeckAudio-{}\0", std::process::id())

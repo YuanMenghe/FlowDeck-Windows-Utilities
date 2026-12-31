@@ -361,18 +361,9 @@ def recording_rows(checks):
                guide=(video if not all(checks.get(dep) for dep in deps) else "") + application_guide
                      or "从录屏的下拉列表选择正在发声的软件。",
                status="需补齐" if software_missing else READY)
-    quick_missing = list(application_missing)
-    if not checks.get("video_record.py"):
-        quick_missing.append("video_record.py")
-    if not checks.get("PyAudioWPatch"):
-        quick_missing.append("PyAudioWPatch")
-    if not (checks.get("使用便携助手") or checks.get("Python 解释器")):
-        quick_missing.append("Python 解释器")
+    quick_missing = [name for name in application_missing if name=="flowdeck-audio.exe"]
     yield dict(name="动作盘录音", missing=quick_missing, status="需补齐" if quick_missing else READY,
-               guide=(application_guide + ("请恢复同版 src 中的 video_record.py。" if "video_record.py" in quick_missing else "")
-                      + (sound if not checks.get("PyAudioWPatch") else "")
-                      + ("请安装 Python 3.13 x64 并加入 PATH。" if "Python 解释器" in quick_missing else ""))
-                     or "动作盘选择「录音」，点录音托盘图标保存。")
+               guide="请恢复 tools/flowdeck-audio.exe。" if quick_missing else "动作盘选择「录音」，点录音托盘图标保存。没有 FFmpeg 时分轨保存 WAV。")
 
 
 def tasks(checks):

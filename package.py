@@ -17,6 +17,7 @@ verify_memory.py verify_offline_browser.py verify_settings_transfer.py verify_pr
 runtime.append("app_audio")
 runtime.extend(["capture_translate", "overlay"])
 source.extend(["bundle_editor.py", "build_editions.py", "CONTRIBUTING.md", "docs/edit.gif"])
+source.extend(["audit_python.py","docs/python-dependencies.zh-CN.md"])
 source.append("verify_capture_translate.py")
 source.append("verify_translate_overlay.py")
 source.append("verify_personal_audio.py")
@@ -26,7 +27,7 @@ source.append("verify_compact_pdf.py")
 source.extend(["compact-instructions.txt","compact-dependencies.json"])
 source.append("verify_pin_restore.py")
 source.extend(["verify_monitor_transitions.py", "verify_preview_response.py", "verify_recording_receipt.py"])
-source.extend(["audio/Cargo.toml","audio/Cargo.lock","audio/src/main.rs","verify_offline_boundary.py"])
+source.extend(["audio/Cargo.toml","audio/Cargo.lock","audio/src/main.rs","audio/src/recorder.rs","verify_offline_boundary.py"])
 source.extend("editor/" + name for name in (
     "build.ps1", "Editor.cs", "page.html", "editor.js", "presets.js", "package.json", "package-lock.json"
 ))

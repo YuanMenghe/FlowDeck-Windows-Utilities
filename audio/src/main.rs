@@ -1,4 +1,5 @@
 //! Explicit system mix or one process tree. No endpoint fallback for app streams.
+mod recorder;
 use std::{
     io::{Read, Write},
     sync::mpsc,
@@ -51,6 +52,22 @@ impl Process {
 }
 
 unsafe fn capture(pid: u32, born: u64, probe: bool) -> Result<()> {
+    let stream = process_stream(pid, born)?;
+    if probe {
+        return Ok(());
+    }
+    let done = start_signal()?;
+    let mut output = std::io::stdout().lock();
+    pump(
+        stream,
+        || done.try_recv().is_ok(),
+        |packet| {
+            output.write_all(packet)?;
+            output.flush()
+        },
+    )
+}
+unsafe fn process_stream(pid: u32, born: u64) -> Result<(Process, Output)> {
     let target = Process(OpenProcess(
         PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
         false,
@@ -111,13 +128,13 @@ unsafe fn capture(pid: u32, born: u64, probe: bool) -> Result<()> {
     if !target.alive() {
         return Err("application exited".into());
     }
-    if probe {
-        return Ok(());
-    }
+    Ok((target, Output { client, reader }))
+}
+pub(crate) fn start_signal() -> Result<mpsc::Receiver<()>> {
     // A positive start handshake is required, and closing stdin stops the stream.
     let mut command = [0u8; 1];
     std::io::stdin().read_exact(&mut command)?;
-    if command != [1] || !target.alive() {
+    if command != [1] {
         return Err("start cancelled".into());
     }
     let (end, done) = mpsc::channel();
@@ -125,32 +142,26 @@ unsafe fn capture(pid: u32, born: u64, probe: bool) -> Result<()> {
         let _ = std::io::stdin().read(&mut [0u8; 1]);
         let _ = end.send(());
     });
-    client.Start()?;
-    let mut output = std::io::stdout().lock();
-    loop {
-        if done.try_recv().is_ok() {
-            break;
-        }
+    Ok(done)
+}
+unsafe fn pump(
+    (target, stream): (Process, Output),
+    stop: impl Fn() -> bool,
+    mut write: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<()> {
+    if !target.alive() || stop() {
+        return Err("start cancelled".into());
+    }
+    stream.client.Start()?;
+    while !stop() {
         if !target.alive() {
             return Err("application exited".into());
         }
-        if reader.GetNextPacketSize()? == 0 {
-            thread::sleep(Duration::from_millis(4));
-            continue;
+        match read_output(&stream.reader)? {
+            Some(packet) => write(&packet)?,
+            None => thread::sleep(Duration::from_millis(4)),
         }
-        let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
-        reader.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
-        let size = frames as usize * 4;
-        let packet = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
-            vec![0; size]
-        } else {
-            std::slice::from_raw_parts(data, size).to_vec()
-        };
-        reader.ReleaseBuffer(frames)?;
-        output.write_all(&packet)?;
-        output.flush()?;
     }
-    client.Stop()?;
     Ok(())
 }
 
@@ -167,6 +178,12 @@ where
 }
 
 unsafe fn sessions() -> Result<()> {
+    for (pid, system) in session_rows()? {
+        println!("{} {}", pid, if system { "system" } else { "app" });
+    }
+    Ok(())
+}
+unsafe fn session_rows() -> Result<std::collections::BTreeSet<(u32, bool)>> {
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     let outputs = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
     let mut rows = std::collections::BTreeSet::new();
@@ -196,10 +213,7 @@ unsafe fn sessions() -> Result<()> {
     if count > 0 && !scanned {
         return Err("no readable output device".into());
     }
-    for (pid, system) in rows {
-        println!("{} {}", pid, if system { "system" } else { "app" });
-    }
-    Ok(())
+    Ok(rows)
 }
 
 #[test]
@@ -311,27 +325,44 @@ unsafe fn read_output(reader: &IAudioCaptureClient) -> windows::core::Result<Opt
 }
 
 unsafe fn system_output(probe: bool, mic: bool) -> Result<()> {
-    use std::time::Instant;
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     if probe {
         let _prepared = open_endpoint(default_endpoint(&devices, mic)?.1, false, mic)?;
         return Ok(());
     }
-    let mut start = [0u8];
-    std::io::stdin().read_exact(&mut start)?;
-    if start != [1] {
-        return Err("start cancelled".into());
+    let done = start_signal()?;
+    let mut output = std::io::stdout().lock();
+    if follow_endpoint(
+        devices,
+        mic,
+        || done.try_recv().is_ok(),
+        |packet| {
+            output.write_all(packet)?;
+            output.flush()
+        },
+    )? {
+        eprintln!(
+            "{}",
+            if mic {
+                "input-changed"
+            } else {
+                "output-changed"
+            }
+        );
     }
-    let (end, done) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = std::io::stdin().read(&mut [0u8]);
-        let _ = end.send(());
-    });
+    Ok(())
+}
+unsafe fn follow_endpoint(
+    devices: IMMDeviceEnumerator,
+    mic: bool,
+    stop: impl Fn() -> bool,
+    mut write: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<bool> {
+    use std::time::Instant;
     let mut active = None;
     let mut next = Instant::now();
     let mut changed = false;
-    let mut output = std::io::stdout().lock();
-    while matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+    while !stop() {
         if Instant::now() >= next {
             changed |= follow(&mut active, default_endpoint(&devices, mic).ok(), |d| {
                 open_endpoint(d, true, mic).ok()
@@ -342,8 +373,7 @@ unsafe fn system_output(probe: bool, mic: bool) -> Result<()> {
         if let Some((_, stream)) = &active {
             match read_output(&stream.reader) {
                 Ok(Some(packet)) => {
-                    output.write_all(&packet)?;
-                    output.flush()?;
+                    write(&packet)?;
                     continue;
                 }
                 Ok(None) => (),
@@ -355,20 +385,10 @@ unsafe fn system_output(probe: bool, mic: bool) -> Result<()> {
         }
         thread::sleep(Duration::from_millis(if active.is_some() { 4 } else { 25 }));
     }
-    if changed {
-        eprintln!(
-            "{}",
-            if mic {
-                "input-changed"
-            } else {
-                "output-changed"
-            }
-        );
-    }
     if active.is_none() {
         return Err("output unavailable".into());
     }
-    Ok(())
+    Ok(changed)
 }
 
 #[test]
@@ -389,6 +409,15 @@ fn follow_live_output_and_retry_without_restarting_same_device() {
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let test = match args.next().as_deref() {
+        Some("--quick") => {
+            let code = recorder::quick()?;
+            std::process::exit(code)
+        }
+        Some("--synthetic-check") => return recorder::synthetic(),
+        Some("--synthetic-tray") => {
+            let code = recorder::synthetic_tray()?;
+            std::process::exit(code)
+        }
         Some("--probe-self") => true,
         Some(mode @ ("--follow-output" | "--probe-output" | "--follow-mic" | "--probe-mic")) => unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;

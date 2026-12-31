@@ -114,9 +114,10 @@ class DoctorTests(unittest.TestCase):
                 def rows():
                     return {row["name"]: row for row in view(d.probe(self.root))}
                 self.assertEqual(rows()["录屏加指定软件声音"]["missing"], [])
-                self.assertEqual(rows()["动作盘录音"]["missing"], ["PyAudioWPatch"])
+                self.assertEqual(rows()["动作盘录音"]["missing"], [])
                 helper = self.root / "tools/flowdeck-audio.exe"
                 helper.write_bytes(b"")
+                self.assertEqual(rows()["动作盘录音"]["missing"], ["flowdeck-audio.exe"])
                 self.assertEqual(rows()["MP4 录屏"]["missing"], [])
                 self.assertEqual(rows()["录屏加指定软件声音"]["missing"], ["flowdeck-audio.exe"])
                 helper.write_bytes(b"fixture")

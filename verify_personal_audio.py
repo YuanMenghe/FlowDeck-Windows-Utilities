@@ -51,9 +51,26 @@ raise SystemExit(a.tray_record(root=root/'FlowDeck/Recordings'))
 
 
 def tray_check(root,env,host,*,worker=WORKER):
+    # Keep regression coverage of the legacy screen-recording adapters, but
+    # launch the actual tray test with neither PATH Python nor the src scripts.
+    python=root/'runtime/python.exe'
+    if not python.is_file():python=Path(sys.executable)
+    tests=worker.split("class Stream:",1)[0]+"\nprint(result.testsRun)\n"
+    result=subprocess.run([python,'-I','-B','-X','utf8','-c',tests],cwd=root,env=env,
+                          stdout=subprocess.PIPE,check=True,timeout=45)
+    count=int(result.stdout.strip().splitlines()[-1])
+    # A clean sibling test installation avoids moving any live interpreter DLLs.
+    helper=root/'tools/flowdeck-audio.exe'
+    root=root/'native-only'
+    root.mkdir()
+    (root/'tools').mkdir()
+    shutil.copyfile(helper,root/'tools/flowdeck-audio.exe')
     target=root/'tray-test.exe'
     shutil.copyfile(host,target)
-    (root/'silent_worker.py').write_text(worker,'utf8')
+    env=dict(env,PATH=str(Path(env['SystemRoot'])/'System32'),LOCALAPPDATA=str(root),
+             APPDATA=str(root),USERPROFILE=str(root),TEMP=str(root),TMP=str(root))
+    (root/'native-test.marker').touch(exist_ok=False)
+    subprocess.run([root/'tools/flowdeck-audio.exe','--synthetic-check'],cwd=root,env=env,check=True,timeout=15)
     try:
         subprocess.run([target,'--exact','audio_tray::tests::isolated_tray_capture',
                         '--ignored','--nocapture'],cwd=root,env=env,check=True,timeout=45)
@@ -67,13 +84,13 @@ def tray_check(root,env,host,*,worker=WORKER):
                 raise RuntimeError(f'Isolated recorder failed:\n{detail}') from exc
         raise
     ready=root/'ready'
-    if not ready.exists() or int(ready.read_text())<18:
+    if not ready.exists() or count<18:
         raise RuntimeError('Tray test did not run the silent worker')
     folders=list((root/'FlowDeck/Recordings').iterdir())
     if len(folders)!=1 or not (folders[0]/'录音说明.txt').is_file():
         raise ValueError('Expected one completed recording')
     report=(folders[0]/'录音说明.txt').read_text('utf-8-sig')
-    if report.count('没有写入音源数据')!=2 or '麦克风未检测到有效声音' not in report:
+    if report.count('    静音')!=2 or '麦克风未检测到有效声音' not in report:
         raise ValueError('Missing no-input diagnostics for simulated devices')
     samples=[]
     for path in folders[0].glob('*.wav'):
@@ -84,14 +101,14 @@ def tray_check(root,env,host,*,worker=WORKER):
             samples.append(frames/wav.getframerate())
     if len(samples)!=2 or samples[0]!=samples[1] or not .3<=samples[0]<6:
         raise ValueError(samples)
-    return dict(durations=samples,tests=int(ready.read_text()),stream='mock',
+    return dict(durations=samples,tests=count,stream='native-synthetic',
                 host_sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 desktop='isolated',shell='mock',stop='WM_LBUTTONUP x2',cleanup='WM_TIMER')
 
 
 def connect_check(archive,host):
-    # Test Connect with PATH only. Never substitute a private desktop profile
-    # or open audio endpoints when the system interpreter cannot be located.
+    # Run Python adapter tests first. The actual isolated tray check hides both
+    # the scripts and the bundled runtime and uses only synthetic native PCM.
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         with ZipFile(archive) as z:
@@ -107,7 +124,7 @@ def connect_check(archive,host):
         env.update(PATH=os.pathsep.join([str(Path(sys.executable).parent),str(Path(env['SystemRoot'])/'System32')]),
                    LOCALAPPDATA=tmp,APPDATA=tmp,USERPROFILE=tmp,TMP=tmp,TEMP=tmp)
         report=tray_check(root,env,host)
-        report.update(sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),interpreter='PATH')
+        report.update(sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),interpreter='none')
     archive.with_name('FlowDeck-Connect-tray.json').write_text(json.dumps(report,indent=2),'utf8')
     print('PASS Connect tray',report)
 
@@ -115,7 +132,7 @@ def connect_check(archive,host):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--tray-host',type=Path,help='Rust cargo test executable for the isolated tray check')
-    parser.add_argument('--connect',type=Path,help='Use a Connect ZIP and the active Python interpreter')
+    parser.add_argument('--connect',type=Path,help='Test the Connect ZIP and isolated native recorder')
     args=parser.parse_args()
     if args.connect:
         if not args.tray_host:

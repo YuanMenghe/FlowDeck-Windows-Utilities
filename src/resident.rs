@@ -607,7 +607,7 @@ unsafe fn show_menu(
             }
         }
         17 => notes::launch("doctor", None),
-        25 => notes::launch("audio_directory", None),
+        25 => audio_tray::choose_directory(h),
         7 => deskpin::choose(h),
         15 | 16 | 24 => pin_rules::run(h, item != 16, item == 24),
         23 => auto_pin::toggle(h),

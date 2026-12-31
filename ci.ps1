@@ -41,7 +41,7 @@ try {
     if ($LASTEXITCODE) {throw 'package'}
     $trayHost = [IO.File]::ReadAllText((Join-Path $env:CARGO_TARGET_DIR 'flowdeck-checks/tray-host.txt')).Trim()
     python -B -X utf8 verify_personal_audio.py --connect "$out/FlowDeck-Connect.zip" --tray-host $trayHost
-    if ($LASTEXITCODE) {throw 'Connect tray recording with system Python'}
+    if ($LASTEXITCODE) {throw 'Native tray recording without Python'}
     $env:FLOWDECK_HISTORY_EXE = $bin
     Push-Location -LiteralPath src
     try {

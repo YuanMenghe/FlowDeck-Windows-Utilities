@@ -145,7 +145,7 @@ internal sealed partial class FolderPreview : Form {
                 if(id!=generation)return;
                 var parts=result.Split(new[]{'\0'},2);
                 var index=parts[0].IndexOf('\n');
-                if(parts.Length!=2||index<0){status.Text=String.IsNullOrEmpty(result)?"无法读取目录。":result;return;}
+                if(parts.Length!=2||index<0){status.Text=String.IsNullOrEmpty(result)?"无法读取目录。"+(p.HasExited?p.ExitCode.ToString():""):result;return;}
                 status.Text=parts[0].Substring(0,index);
                 text.Text=parts[0].Substring(index+1);report=parts[1];details.Visible=report.Length>0;
             }catch(Exception ex){if(id==generation)status.Text=ex.Message;}

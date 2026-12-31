@@ -190,7 +190,7 @@ pub fn worker() -> i32 {
     {
         return 2;
     }
-    let mut lines = input.lines();
+    let mut lines = input.trim_start_matches('\u{feff}').lines();
     let mode = match lines.next() {
         Some("0") => Mode::All,
         Some("1") => Mode::Dirs,
