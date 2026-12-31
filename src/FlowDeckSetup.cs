@@ -20,7 +20,7 @@ internal static partial class Setup {
     const string FFUrl="https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
     const string FFHash="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
     const string FFExe="ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07";
-    const string Version="v0.1.0-beta.2";
+    const string Version="v0.1.0";
     const string PdfUrl="https://files.pythonhosted.org/packages/44/47/5fb10fe73f96b31253a41647c362ea9e0380920bddf16028414a051247fc/pymupdf-1.27.2.3-cp310-abi3-win_amd64.whl";
     const string PdfHash="d20f68ef15195e073071dbc4ae7455257c7889af7584e39df490c0a92728526e";
     static readonly string Root=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).FullName;
@@ -254,6 +254,7 @@ internal static partial class Setup {
         if(!match.Success)return false;
         var v=new System.Version(match.Groups[1].Value);
         var current=new System.Version(Version.Substring(1).Split('-')[0]);
+        if(!Version.Contains("-beta."))return !match.Groups[2].Success && v>current;
         return v>current || v==current && (!match.Groups[2].Success||int.Parse(match.Groups[2].Value)>int.Parse(Version.Split('.').Last()));
     }
     static readonly Color Ink=Color.FromArgb(28,53,74),Teal=Color.FromArgb(15,104,94);
@@ -381,7 +382,7 @@ internal static partial class Setup {
         }));
         ButtonAt(T("版本列表","Releases"),148,y+72,112,()=>Process.Start("https://github.com/"+Repo+"/releases"));
         ButtonAt(T("检查并下载更新","Get updates"),352,y+72,184,()=>{
-            if(Ask(T("连接 GitHub，若有新版（含测试版），校验后解压到旁边的新目录。不会自动运行。","Check GitHub including betas, verify and extract alongside this version? No automatic launch.")))Work(CheckUpdate,true);
+            if(Ask(T("连接 GitHub，若有新版正式版，校验后解压到旁边的新目录。不会自动运行。","Check GitHub for stable releases, verify and extract alongside this version? No automatic launch.")))Work(CheckUpdate,true);
         },true);
         RefreshState();
     }

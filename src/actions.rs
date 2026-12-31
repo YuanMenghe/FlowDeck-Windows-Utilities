@@ -7,7 +7,7 @@ pub const FIXED: [&str; 12] = [
     "飞书消息切换",
     "虚拟副屏",
     "录音",
-    "",
+    "防休眠",
     "",
     "",
     "",
@@ -65,6 +65,7 @@ pub unsafe fn context(target: HWND) -> usize {
 }
 #[test]
 fn context_pages() {
+    assert_eq!(search::item(0, 6), Some("防休眠"));
     assert_eq!(first_page("CabinetWClass"), 1);
     assert_eq!(first_page("WorkerW"), 1);
     assert_eq!(first_page("Chrome_WidgetWin_1"), 0);

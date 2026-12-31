@@ -165,7 +165,7 @@ def grid_art(exe,stage):
             for i in range(28):
                 x,y=56+i%4*96,61+i//4*60+(32 if i>=12 else 0)
                 occupied=img.crop((x-13,y-13,x+13,y+13)).getextrema()[0][0]<250
-                if occupied!=(i<6 or 12<=i<17):raise ValueError(f"Unexpected default slot {page}/{i}")
+                if occupied!=(i<7 or 12<=i<17):raise ValueError(f"Unexpected default slot {page}/{i}")
     diff=ImageChops.difference(*pages)
     if diff.getbbox():
         raise ValueError("The single default page must not change on paging")

@@ -58,6 +58,7 @@ pub fn svg(label: &str) -> &'static [u8] {
         "文件夹预览" => glyph!(honey,"M1 6Q1 3 4 3H10L13 6H20Q23 6 23 9V17Q23 21 19 21H5Q1 21 1 17Z","M7 10V16H11M7 12H11M14 12H18M14 16H18"),
         "飞书消息切换" => glyph!(sky,"M3 4Q3 2 6 2H18Q21 2 21 5V15Q21 18 18 18H12L6 22V18Q3 18 3 15Z","M7 8H16L14 6M16 12H7L9 14"),
         "虚拟副屏" => glyph!(lilac,"M2 4H18Q20 4 20 6V15H2Z","M6 19H14M10 15V19M14 10H22V20H17"),
+        "防休眠" => glyph!(honey,"M2 8H18V13Q18 20 10 20Q2 20 2 13ZM18 9H20A3 3 0 0 1 20 15H18Z","M6 11H14M7 5V2M12 5V2M4 22H18"),
         "录音" => glyph!(peach,"M2 7Q2 2 7 2H17Q22 2 22 7V17Q22 22 17 22H7Q2 22 2 17Z","M6 11V13M9 8V16M12 5V19M15 9V15M18 10V14"),
         _ => include_bytes!("../icons/new.svg"),
     }

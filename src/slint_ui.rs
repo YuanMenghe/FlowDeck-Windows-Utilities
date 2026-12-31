@@ -52,7 +52,7 @@ slint::slint! {
         out property <color> soft: dark ? #273544 : #f0f5f6;
         out property <color> disabled: dark ? #8899ac : #99a6ac;
     }
-    export struct ActionData { title: string, glyph: image, chip: color, feishu: bool }
+    export struct ActionData { title: string, glyph: image, chip: color, feishu: bool, awake: bool }
 
     export global NativeText {
         in property <bool> english;
@@ -76,7 +76,7 @@ slint::slint! {
         in property <ActionData> action;
         in property <bool> hot;
         in property <bool> recommended;
-        in property <string> feishu-state;
+        in property <string> badge;
         width: 100px; height: 86px;
         background: hot ? DeckColors.hover : (recommended ? DeckColors.mint : transparent);
         border-radius: 12px;
@@ -96,9 +96,9 @@ slint::slint! {
             text: root.action.title; font-size: 12px;
             font-weight: 400; ink: root.hot ? DeckColors.blue : DeckColors.caption;
         }
-        if root.action.feishu && root.feishu-state != "" : Label {
+        if root.badge != "" : Label {
             x: 0px; y: 46px; width: parent.width; height: 10px;
-            text: root.feishu-state; font-size: 10px; ink: DeckColors.teal;
+            text: root.badge; font-size: 10px; ink: DeckColors.teal;
         }
     }
 
@@ -131,6 +131,7 @@ slint::slint! {
         in property <int> page-count;
         in property <string> heading;
         in property <string> suggestion;
+        in property <string> awake-state;
         in property <string> feishu-state;
         in property <int> recommended: -1;
         in property <int> hovered;
@@ -146,7 +147,7 @@ slint::slint! {
             x:10px+mod(i,4)*96px;y:46px+floor(i/4)*60px;width:92px;height:56px;
             action:entry;hot:root.hovered==i;
             recommended:root.recommended==i;
-            feishu-state:root.feishu-state;
+            badge:entry.awake ? root.awake-state : entry.feishu ? root.feishu-state : "";
         }
         Rectangle{x:0px;y:224px;width:400px;height:32px;
             Label{x:20px;width:root.page<0?360px:root.suggestion==""?210px:105px;height:32px;label-align:left;font-weight:500;font-size:13px;
@@ -174,7 +175,7 @@ slint::slint! {
             width:92px;height:56px;
             action: entry; hot: root.hovered == i+12;
             recommended:root.recommended==i+12;
-            feishu-state:root.feishu-state;
+            badge:entry.awake ? root.awake-state : entry.feishu ? root.feishu-state : "";
         }
         if root.show-history : History {
             editing: root.editing-history;
@@ -357,6 +358,7 @@ impl Renderer {
                     let (bg, _) = PALETTE[icon(symbol).1];
                     ActionData {
                         feishu:title == "飞书消息切换",
+                        awake:title == "防休眠",
                         title: caption.into(),
                         glyph: Image::load_from_svg_data(crate::icons::svg(symbol)).expect("SVG"),
                         chip: Color::from_argb_encoded(0xff000000 | bg),
@@ -425,7 +427,7 @@ fn tiles(range:std::ops::Range<usize>)->ModelRc<ActionData>{
         let Some(action)=crate::layout::item(slot) else {return ActionData::default();};
         let (title,symbol)=crate::layout::display(action);
         let (bg,_) = PALETTE[icon(symbol).1];
-        ActionData{feishu:action == "飞书消息切换",title:title.into(),glyph:Image::load_from_svg_data(crate::icons::svg(symbol)).expect("SVG"),chip:Color::from_argb_encoded(0xff000000|bg)}
+        ActionData{awake:action == "防休眠",feishu:action == "飞书消息切换",title:title.into(),glyph:Image::load_from_svg_data(crate::icons::svg(symbol)).expect("SVG"),chip:Color::from_argb_encoded(0xff000000|bg)}
     }).collect::<Vec<_>>();
     ModelRc::new(VecModel::from(items))
 }
@@ -476,6 +478,7 @@ pub unsafe fn draw(
         ui.panel.set_hovered(hover);
         ui.panel.set_recommended(crate::suggest::visible(page));
         ui.panel.set_feishu_state(crate::notes::feishu_recent().into());
+        ui.panel.set_awake_state(crate::awake::status().into());
         let suggestion = match crate::suggest::shortcut(page) {
             Some(crate::suggest::Shortcut::Action(a)) => format!("{} ↗", crate::layout::display(a).0),
             Some(crate::suggest::Shortcut::Page(p)) => format!("{} ↗", crate::language::heading(crate::layout::page(p))),

@@ -14,6 +14,7 @@ mod actions;
 mod ai_cache;
 mod audio_tray;
 mod auto_pin;
+mod awake;
 mod capture;
 mod deskpin;
 mod export;
@@ -507,6 +508,10 @@ unsafe fn click(h: HWND, i: i32) {
                 deskpin::choose(h);
                 return;
             }
+            if chosen == "防休眠" {
+                awake::menu(h);
+                return;
+            }
             if chosen == "录音" {
                 ShowWindow(h, SW_HIDE);
                 audio_tray::toggle(h);
@@ -885,6 +890,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             slint_ui::release_frame();
         }
         WM_DESTROY => {
+            awake::release();
             KillTimer(h, MOUSE_CHECK);
             audio_tray::shutdown(h);
             let timer = CAPTURE_TIMER.replace(0);

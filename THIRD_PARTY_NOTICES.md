@@ -13,13 +13,13 @@ FlowDeck 自有代码按 [MIT 许可证](LICENSE) 发布。第三方材料保留
 
 Everything、Microsoft Office、Tesseract、思源、可选云翻译等集成使用本机程序或服务接口。使用这些集成时请遵守各自的许可和服务条款。
 
-## Beta 2 之后的标准版源码构建
+## Windows 标准版 v0.1.0 可选组件
 
 Pillow 13.0.0 与 Mistune 3.4.0 分别随图片处理和思源网页组件按需安装。基础包保留对应许可证文本。
 
 私人迁移（cryptography、cffi、pycparser）与 Office 文档（python-docx、python-pptx、openpyxl、et_xmlfile、XlsxWriter、共享 lxml）改为用户按需安装。版本和上游下载摘要见 optional-wheels.json。各组件沿用各自许可证。
 
-## Windows 标准版 Beta 2
+## Windows 标准版 v0.1.0 运行环境
 
 包内 CPython 3.13.17 取自 Python Software Foundation 的 Windows x64 发布，保留用于工具窗口的标准库子集、Tk 和扩展，使用独立的 python313._pth 搜索路径。许可见 runtime/LICENSE.txt。Python 自带的 OpenSSL、Tcl/Tk、Expat、zlib 和 bzip2 等声明见 runtime/notices 和 tcl/tk8.6。录音使用 PyAudioWPatch、PyAudio 及 PortAudio，参见 pyaudiowpatch 源文件、对应 dist-info 和 runtime/notices。Pillow、Mistune 许可单列在 runtime 下，其他 Python 依赖保留各自 dist-info 内的许可。
 

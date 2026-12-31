@@ -93,6 +93,7 @@ pub fn action(id: &'static str) -> &'static str {
         "飞书消息切换" => "Feishu alerts",
         "虚拟副屏" => "Virtual display",
         "录音" => "Record audio",
+        "防休眠" => "Keep awake",
         "PDF 工具" => "PDF tools",
         "文档转换" => "Convert docs",
         "AI 文档翻译" => "AI translate",

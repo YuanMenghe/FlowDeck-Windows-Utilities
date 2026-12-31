@@ -11,7 +11,7 @@ import secrets
 from contextlib import contextmanager
 
 DEFAULT = (
-    ("置顶窗口","Everything","思源笔记","飞书消息切换","虚拟副屏","录音"),
+    ("置顶窗口","Everything","思源笔记","飞书消息切换","虚拟副屏","录音","防休眠"),
     ("PDF 工具","文档转换"),
     ("批量重命名","显隐扩展名","文件夹预览"),
 )
