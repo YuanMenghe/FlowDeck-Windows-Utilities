@@ -1,6 +1,7 @@
 //! Optional per-user login launch and one tray owner per Windows session.
 use super::*;
 use std::path::{Path, PathBuf};
+pub mod admin;
 
 pub fn python(base: &Path) -> Option<PathBuf> {
     python_from(
@@ -159,6 +160,12 @@ fn read(k: &Key, expected: &[u16]) -> Login {
     }
 }
 pub fn status() -> Login {
+    if admin::mode() == admin::Mode::Login {
+        return Login::Enabled;
+    }
+    run_status()
+}
+fn run_status() -> Login {
     match (open(RUN, false), command()) {
         (Ok(key), Ok(cmd)) => read(&key, &cmd),
         (Err(ERROR_FILE_NOT_FOUND), Ok(_)) => Login::Disabled,
@@ -189,6 +196,10 @@ fn update(k: &Key, cmd: &[u16], was: Login) -> bool {
     result == ERROR_SUCCESS && read(k, cmd) == want
 }
 pub unsafe fn toggle(h: HWND, was: Login) {
+    if admin::mode() != admin::Mode::Normal {
+        admin::change(h, true, was);
+        return;
+    }
     let title = windows_sys::w!("FlowDeck · 登录启动");
     let show = |msg: &str| MessageBoxW(h, wide(msg).as_ptr(), title, MB_ICONINFORMATION);
     if was == Login::Other {

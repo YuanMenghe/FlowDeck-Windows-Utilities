@@ -386,6 +386,8 @@ PDF 推荐「PDF 工具」，图片推荐「文档转换」，单份 Word、PPT�
 思源分享网页在没有 Pandoc 时可以使用 Mistune 3。构建自用基础包前用 `python -m pip download --only-binary=:all: --no-deps mistune==3.4.0 cryptography==51.0.1 cffi==2.1.1 pycparser==3.12 pywin32==312 lxml==6.2.1 -d ../../work/basic-deps` 准备依赖，先运行 package.py，再运行 portable_basic.py。
 
 - 单个 Windows 登录会话只运行一个托盘实例。右键托盘 → 登录 Windows 时启动，确认后才为当前用户登记，默认关闭。移动目录或删除前请先关闭此项。若 Windows 禁用了该启动项，仍需在系统启动应用设置中核对。
+- 右键托盘 → 管理员模式。勾选表示下次启动的偏好，右侧文字表示当前实际权限。默认关闭。切换后先完成录制、保存贴图，再退出并重新打开。手动启动可能弹出 Windows 授权提示。若在高权限应用中 F1 或中键无法触发，可先试 Ctrl+Alt+S，再考虑启用。工具和子进程也可能继承高权限，请只使用可信组件。
+- 同时启用管理员模式和登录启动时，请使用当前管理员账户，将完整程序放在系统 Program Files 下的 FlowDeck 文件夹，主程序名为 FlowDeck.exe，保留系统默认目录权限。若已有其他路径的普通自启，先在旧版关闭。首次授权后将使用当前用户的 FlowDeck-Login-用户SID 交互式计划任务，登录时启动，无需保存密码。关闭管理员模式会恢复普通登录启动。只关闭登录启动则保留手动提权。移动或卸载前请先关闭两项。若手动启动时取消授权，程序不会启动，可用右键「以管理员身份运行」后更改偏好。
 - 换电脑要用离线翻译时，选 FlowDeck-Offline.zip。Windows x64 完整解压到独立目录后运行 FlowDeck.exe。整合包包含 OCR 版、中英双向模型、CTranslate2、NumPy、PyYAML 和 PyMuPDF，截图翻译和双语 Word 无需另装 Python 或 Tesseract。PDF 译文另存 PDF 仍需 Word，扫描 PDF 可选双语 DOCX。其他格式依赖请查看托盘的本机检查。与其他版本选一份即可。此包仅供本机自测，第三方组件和模型许可尚未完成再分发核查，请勿上传或转发。
 - FlowDeck-Basic.zip 是本机自用的便携基础包。完整解压到固定位置后打开 FlowDeck.exe。runtime 内含 CPython 3.13.1、Tcl/Tk 和 Pillow。可用于配置迁移、历史、截图标注、批量改名、文件夹预览和思源基础操作。
 - 离线翻译按需运行，默认在翻译进程中设置 CT2_USE_MKL=0，减少峰值内存。不修改 Windows 环境变量，保留启动前显式设置的值。

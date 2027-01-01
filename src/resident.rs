@@ -505,6 +505,22 @@ pub(super) unsafe fn populate_menu(menu: HMENU, login: startup::Login) -> pin::R
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(
         menu,
+        flag(startup::admin::mode() != startup::admin::Mode::Normal),
+        80,
+        if startup::admin::elevated() {
+            language::wide!(
+                "管理员模式 · 当前为管理员…",
+                "Administrator mode · Running elevated…"
+            )
+        } else {
+            language::wide!(
+                "管理员模式 · 当前为普通权限…",
+                "Administrator mode · Running normally…"
+            )
+        },
+    );
+    AppendMenuW(
+        menu,
         flag(login == startup::Login::Enabled),
         22,
         if login == startup::Login::Other {
@@ -577,6 +593,7 @@ unsafe fn show_menu(
         111..=113 => theme::choose(h, item as i32),
         114..=115 => language::choose(h, item as i32),
         22 => startup::toggle(h, login),
+        80 => startup::admin::change(h, false, login),
         19 => request_capture(h, false),
         20 => {
             let mut current = 0;

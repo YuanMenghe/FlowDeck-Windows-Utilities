@@ -146,6 +146,9 @@ struct State {
     notice: &'static str,
 }
 fn main() {
+    if startup::admin::configure_worker() {
+        return;
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--rename-inventory")) {
         std::process::exit(rename_inventory::worker());
     }
@@ -160,9 +163,20 @@ fn main() {
     // Transfer workers, snapshots and benchmarks do not own a tray icon.
     let _instance = if std::env::args_os().len() == 1 {
         match startup::instance(r"Local\FlowDeck.Tray") {
-            Ok(Some(guard)) => Some(guard),
+            Ok(Some(guard)) => {
+                if startup::admin::needs_elevation() {
+                    drop(guard);
+                    startup::admin::launch();
+                    return;
+                }
+                Some(guard)
+            }
             Ok(None) => return,
             Err(()) => unsafe {
+                // A higher-integrity tray can deny access to its mutex.
+                if !FindWindowW(windows_sys::w!("FlowDeckRustLab"), null()).is_null() {
+                    return;
+                }
                 MessageBoxW(
                     null_mut(),
                     windows_sys::w!("无法检查已有实例，请确认登录会话与权限。"),

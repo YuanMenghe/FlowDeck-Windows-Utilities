@@ -260,7 +260,7 @@ def build(exe, output, models=False, both_targets=False):
                 files.extend([app/'CTranslate2-4.8.2.LICENSE',app/'.gitattributes',app/'audit_release.py'])
                 files.extend(app/f for f in source)
                 files.extend(rust_notices.EXTRA/f for f in [".gitattributes","upstream.json",*rust_notices.upstream()])
-                for sub,exts in [('src',{'.rs','.py','.slint','.cs'}),('icons',{'.svg','.png','.ico'})]:
+                for sub,exts in [('src',{'.rs','.py','.slint','.cs','.ps1'}),('icons',{'.svg','.png','.ico'})]:
                     files.extend(p for p in (app/sub).rglob('*') if p.suffix in exts)
             else:
                 files.extend(app/'src'/(f+'.py') for f in runtime)
