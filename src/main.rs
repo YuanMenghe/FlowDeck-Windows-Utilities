@@ -361,11 +361,60 @@ unsafe fn tray_icon(h: HWND, op: u32, interactive: bool) -> bool {
     notify_icon(op, &mut d)
 }
 
+// Keep these IDs across releases. The numeric ID still identifies callbacks.
+const TRAY_GUIDS: [windows_sys::core::GUID; 2] = [
+    windows_sys::core::GUID::from_u128(0x1175e817_1f49_42dd_ab14_58b3fd57316e),
+    windows_sys::core::GUID::from_u128(0x46af0b7e_1cd2_48ed_93d6_77cd639aa993),
+];
+thread_local! {
+    static TRAY_IDENTITIES: [Cell<Option<bool>>; 2] = const { [Cell::new(None), Cell::new(None)] };
+}
+
+fn send_tray(
+    op: u32,
+    data: &mut NOTIFYICONDATAW,
+    identity: &Cell<Option<bool>>,
+    mut send: impl FnMut(&NOTIFYICONDATAW) -> bool,
+) -> bool {
+    let Some(guid) = TRAY_GUIDS.get(data.uID.wrapping_sub(1) as usize) else {
+        return false;
+    };
+    if identity.get() != Some(false) {
+        data.guidItem = *guid;
+        data.uFlags |= NIF_GUID;
+    }
+    if !send(data) {
+        // Windows can reject an unsigned portable copy at a different path.
+        // Never switch identity during a modify, delete or Explorer restart.
+        if op != NIM_ADD || identity.get().is_some() {
+            return false;
+        }
+        data.uFlags &= !NIF_GUID;
+        data.guidItem = windows_sys::core::GUID::from_u128(0);
+        if !send(data) {
+            return false;
+        }
+    }
+    if op == NIM_ADD {
+        identity.set(Some(data.uFlags & NIF_GUID != 0));
+    }
+    true
+}
+
 unsafe fn notify_icon(op: u32, data: &mut NOTIFYICONDATAW) -> bool {
     if data.uFlags & NIF_TIP != 0 {
         data.uFlags |= NIF_SHOWTIP;
     }
-    if Shell_NotifyIconW(op, data) == 0 {
+    // Benchmark and worker processes must not claim a real tray identity.
+    let ok = if std::env::args_os().len() != 1 || cfg!(test) {
+        Shell_NotifyIconW(op, data) != 0
+    } else {
+        TRAY_IDENTITIES.with(|ids| {
+            ids.get(data.uID.wrapping_sub(1) as usize)
+                .is_some_and(|id| send_tray(op, data, id, |icon| Shell_NotifyIconW(op, icon) != 0))
+        })
+    };
+    if !ok {
         return false;
     }
     if op == NIM_ADD && data.uFlags & NIF_MESSAGE != 0 {
@@ -374,6 +423,48 @@ unsafe fn notify_icon(op: u32, data: &mut NOTIFYICONDATAW) -> bool {
         Shell_NotifyIconW(NIM_SETVERSION, data);
     }
     true
+}
+
+#[test]
+fn tray_identity_survives_updates_and_explorer_restart() {
+    assert_ne!(TRAY_GUIDS[0].data1, TRAY_GUIDS[1].data1);
+    for uid in [1, 2] {
+        let identity = Cell::new(None);
+        for op in [NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_ADD] {
+            let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
+            data.uID = uid;
+            data.uFlags = NIF_INFO;
+            assert!(send_tray(op, &mut data, &identity, |icon| {
+                let guid = icon.guidItem;
+                icon.uFlags == NIF_INFO | NIF_GUID
+                    && guid.data1 == TRAY_GUIDS[uid as usize - 1].data1
+            }));
+        }
+        let mut calls = 0;
+        let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
+        data.uID = uid;
+        assert!(!send_tray(NIM_ADD, &mut data, &identity, |_| {
+            calls += 1;
+            false
+        }));
+        assert_eq!(calls, 1);
+    }
+}
+
+#[test]
+fn portable_fallback_keeps_the_same_identity() {
+    let id = Cell::new(None);
+    for op in [NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_ADD] {
+        let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
+        data.uID = 2;
+        let mut calls = 0;
+        let first = id.get().is_none();
+        assert!(send_tray(op, &mut data, &id, |d| {
+            calls += 1;
+            d.uFlags & NIF_GUID == 0
+        }));
+        assert_eq!(calls, if first { 2 } else { 1 });
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

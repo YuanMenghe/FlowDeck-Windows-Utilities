@@ -202,7 +202,7 @@ pub unsafe fn paste_notice(h: HWND, message: &str) {
     for (out, ch) in data.szInfo.iter_mut().zip(message.encode_utf16()) {
         *out = ch;
     }
-    Shell_NotifyIconW(NIM_MODIFY, &data);
+    notify_icon(NIM_MODIFY, &mut data);
 }
 pub unsafe fn history_popup(h: HWND, tray_click: bool) {
     let press = BEFORE
