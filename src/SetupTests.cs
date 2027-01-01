@@ -50,7 +50,7 @@ internal static partial class Setup {
         }
         var sha=Hash(archive);
         var asset=new {name="FlowDeck-Windows-x64.zip",digest="sha256:"+sha};
-        var json=Json.Serialize(new[]{new {draft=false,tag_name="v0.1.1",assets=new[]{asset}}});
+        var json=Json.Serialize(new[]{new {draft=false,tag_name="v0.1.2",assets=new[]{asset}}});
         bool interrupt=true;
         Action<string,string,long,string> fetch=(url,path,limit,digest)=>{
             if(digest==null){File.WriteAllText(path,json);return;}
@@ -71,7 +71,7 @@ internal static partial class Setup {
     }
     internal static void Probe(string[] args){
         Check(File.Exists(Local("test.marker")) && Root.StartsWith(Path.GetTempPath(),StringComparison.OrdinalIgnoreCase));
-        Check(!Newer(Version)&&!Newer("v0.1.0-beta.1")&&Newer("v0.1.1")&&!Newer("v0.2.0-beta.3")&&!Newer("../v3"));
+        Check(!Newer(Version)&&!Newer("v0.1.0")&&!Newer("v0.1.0-beta.1")&&Newer("v0.1.2")&&!Newer("v0.2.0-beta.3")&&!Newer("../v3"));
         foreach(bool english in new[]{true,false}){
             en=english;
             using(window=new Form()){

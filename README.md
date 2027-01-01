@@ -2,7 +2,7 @@
 
 **为 AI 时代的日常办公而生。** 一套常驻 Windows 托盘的开源办公工具，整理 AI 回答、固定常用 Prompt，也能截图标注、录音录屏和批量改名。
 
-[下载 Windows x64 标准版](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/download/v0.1.0/FlowDeck-Standard-x64.zip) · [使用手册](USER_GUIDE.zh-CN.md) · [English](README.en.md)
+[下载 Windows x64 标准版](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/download/v0.1.1/FlowDeck-Standard-x64.zip) · [使用手册](USER_GUIDE.zh-CN.md) · [English](README.en.md)
 
 完整解压后运行 `FlowDeck.exe`，在任务栏右下角找花瓣图标。首次运行会开启本机剪贴历史，可从托盘菜单暂停。程序未签名。
 
@@ -13,7 +13,7 @@
 | 给同事演示一个操作 | 按 **F1** 框选，画箭头、编号或打码。录 GIF 后点「结束复制」，可从历史预览和重贴。 |
 | 开会或整理文件 | 按**鼠标中键**打开动作盘，选择防休眠、录音、批量重命名、文件夹预览或窗口置顶。 |
 
-**标准版**　已带 Python、录音和批量改名。富文本编辑需要 WebView2。按提示补齐微软 VC++ x64 运行库，右键托盘「组件与更新」可安装 MP4、PDF 和 Word / PPT 组件。[安装说明](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/tag/v0.1.0)
+**标准版**　已带 Python、录音和批量改名。富文本编辑需要 WebView2。按提示补齐微软 VC++ x64 运行库，右键托盘「组件与更新」可安装 MP4、PDF 和 Word / PPT 组件。[安装说明](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/tag/v0.1.1)
 
 ![用合成会议纪要演示统一调整标题层级、转为加粗正文并保留表格](docs/edit.gif)
 

@@ -2,7 +2,7 @@
 
 **Built for everyday work in the AI era.** A Windows tray toolkit for cleaning up AI responses, pinning prompts, annotating screenshots, recording meetings and renaming files.
 
-[Download Windows x64 Standard](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/download/v0.1.0/FlowDeck-Standard-x64.zip) · [中文](README.md) · [User guide in Chinese](USER_GUIDE.zh-CN.md)
+[Download Windows x64 Standard](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/download/v0.1.1/FlowDeck-Standard-x64.zip) · [中文](README.md) · [User guide in Chinese](USER_GUIDE.zh-CN.md)
 
 Extract the entire ZIP, run `FlowDeck.exe` and look for the flower in the system tray. Local clipboard history starts automatically. Pause it from the tray menu. The app is unsigned.
 
@@ -13,7 +13,7 @@ Extract the entire ZIP, run `FlowDeck.exe` and look for the flower in the system
 | Explain a workflow | Press **F1** to annotate or redact a region. Record a GIF, choose **Copy GIF** and paste it again from history. |
 | Record meetings or organize files | **Middle-click** for Keep awake, recording, batch rename, folder previews and always-on-top windows. |
 
-**Standard** includes Python, meeting recording and batch rename. The editor requires WebView2. Install Microsoft VC++ x64 if prompted. Right-click the tray icon for optional MP4, PDF and Word / PPT components. [Setup notes](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/tag/v0.1.0)
+**Standard** includes Python, meeting recording and batch rename. The editor requires WebView2. Install Microsoft VC++ x64 if prompted. Right-click the tray icon for optional MP4, PDF and Word / PPT components. [Setup notes](https://github.com/YuanMenghe/FlowDeck-Windows-Utilities/releases/tag/v0.1.1)
 
 ![Adjust heading levels and preserve tables in a sample meeting note](docs/edit.gif)
 
