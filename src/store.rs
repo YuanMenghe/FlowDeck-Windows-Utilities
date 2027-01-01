@@ -843,6 +843,35 @@ impl Store {
         formats: Formats,
         pinned: bool,
     ) -> io::Result<()> {
+        self.write_entry(content, formats, pinned, None)
+    }
+
+    pub fn replace_text(&mut self, id: u64, text: String, formats: Formats) -> io::Result<u64> {
+        if text.trim().is_empty() || text.contains('\0') {
+            return Err(invalid());
+        }
+        let slot = self
+            .entries
+            .iter()
+            .position(|e| e.id == id && e.dims.is_none())
+            .ok_or_else(invalid)?;
+        let new_id = self.next;
+        self.write_entry(
+            Content::Text(text),
+            formats,
+            self.entries[slot].pinned,
+            Some(slot),
+        )?;
+        Ok(new_id)
+    }
+
+    fn write_entry(
+        &mut self,
+        content: Content,
+        formats: Formats,
+        pinned: bool,
+        replacing: Option<usize>,
+    ) -> io::Result<()> {
         if !formats.empty() && !matches!(content, Content::Text(_)) {
             return Err(invalid());
         }
@@ -880,19 +909,21 @@ impl Store {
         }
         let fingerprint = hasher.finish();
         let mut entries = self.entries.clone();
-        if let Some(i) = entries.iter().position(|e| {
-            e.dims == dims
-                && e.fingerprint == fingerprint
-                && self
-                    .read_full(e.id)
-                    .is_ok_and(|(old, extra)| old == content && extra == formats)
-        }) {
-            if entries[i].pinned {
-                // Copying a fixed item again must respect its manual position.
-                return Ok(());
+        if replacing.is_none() {
+            if let Some(i) = entries.iter().position(|e| {
+                e.dims == dims
+                    && e.fingerprint == fingerprint
+                    && self
+                        .read_full(e.id)
+                        .is_ok_and(|(old, extra)| old == content && extra == formats)
+            }) {
+                if entries[i].pinned {
+                    // Copying a fixed item again must respect its manual position.
+                    return Ok(());
+                }
+                let e = entries.remove(i);
+                return self.promote(entries, e, self.next);
             }
-            let e = entries.remove(i);
-            return self.promote(entries, e, self.next);
         }
         let id = self.next;
         let next = id.checked_add(1).ok_or_else(invalid)?;
@@ -925,20 +956,33 @@ impl Store {
             return Err(invalid());
         }
         save(&path, &bytes)?;
-        let result = self.promote(
-            entries,
-            Entry {
-                saved_at: 0,
-                disk: 0,
-                id,
-                summary,
-                dims,
-                pinned,
-                truncated,
-                fingerprint,
-            },
-            next,
-        );
+        let mut entry = Entry {
+            saved_at: 0,
+            disk: 0,
+            id,
+            summary,
+            dims,
+            pinned,
+            truncated,
+            fingerprint,
+        };
+        // Stage the encrypted body under a fresh ID. Only the index commit
+        // makes it visible. An edit must never evict a different record.
+        let result = if let Some(slot) = replacing {
+            let old = entries[slot].id;
+            entry.saved_at = entries[slot].saved_at;
+            entries[slot] = entry;
+            self.fits(&mut entries).and_then(|fits| {
+                if !fits {
+                    return Err(invalid());
+                }
+                self.commit(entries, next)?;
+                let _ = fs::remove_file(item(&self.dir, old));
+                Ok(())
+            })
+        } else {
+            self.promote(entries, entry, next)
+        };
         if result.is_err() {
             let _ = fs::remove_file(path);
         } else if let Some(small) = preview {

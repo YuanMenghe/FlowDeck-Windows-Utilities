@@ -1,11 +1,12 @@
-//! Temporary text copy, owned only while the history editor is visible.
+//! Text drafts only replace a history record on explicit save.
 use super::*;
 
 thread_local! {
     static EDITOR: Cell<HWND> = const { Cell::new(null_mut()) };
     static ORIGINAL: RefCell<String> = const { RefCell::new(String::new()) };
+    static SOURCE: Cell<Option<u64>> = const { Cell::new(None) };
 }
-const HELP: &str = "只改副本 · Enter 换行";
+const HELP: &str = "纯文本保存将移除格式";
 
 pub fn active() -> bool {
     !EDITOR.get().is_null()
@@ -80,6 +81,7 @@ pub(super) unsafe fn begin_plain(h: HWND) {
         return;
     }
     ORIGINAL.replace(text);
+    SOURCE.set(DATA.with_borrow(|d| d.id()));
     EDITOR.set(e);
     let search = search::edit();
     ShowWindow(search, SW_HIDE);
@@ -96,6 +98,7 @@ pub unsafe fn finish() {
     let e = EDITOR.replace(null_mut());
     if !e.is_null() {
         ORIGINAL.take();
+        SOURCE.take();
         DestroyWindow(e);
         ShowWindow(search::edit(), SW_SHOWNA);
     }
@@ -164,6 +167,47 @@ unsafe fn clean(h: HWND, op: i32) {
     update(h, |d| d.status = HELP);
 }
 
+pub(super) fn replace(
+    h: HWND,
+    id: Option<u64>,
+    text: String,
+    formats: crate::store::rich::Formats,
+) -> Result<(), &'static str> {
+    let id = id.ok_or("原记录已失效")?;
+    let saved = DATA.with_borrow_mut(|d| {
+        let db = d.db.as_mut().ok_or("历史库不可用")?;
+        if !db.entries.iter().any(|e| e.id == id) {
+            return Err("原记录已移除，未替换");
+        }
+        db.replace_text(id, text, formats)
+            .map_err(|_| "未保存，请检查容量或存储")
+    })?;
+    update(h, |d| {
+        d.rebuild(Some(saved));
+        if d.id() == Some(saved) {
+            d.choose(d.pos);
+            d.status = "已替换原记录";
+        } else {
+            d.status = "已保存，不匹配当前搜索";
+        }
+    });
+    Ok(())
+}
+
+unsafe fn save(h: HWND) {
+    let result = match read() {
+        Some(text) if !text.trim().is_empty() => replace(h, SOURCE.get(), text, Default::default()),
+        _ => Err("请输入有效文字"),
+    };
+    match result {
+        Ok(()) => {
+            finish();
+            SetFocus(search::edit());
+        }
+        Err(error) => update(h, |d| d.status = error),
+    }
+}
+
 unsafe fn submit(h: HWND) {
     let seq = GetClipboardSequenceNumber();
     match read() {
@@ -184,6 +228,11 @@ pub unsafe fn key(h: HWND, m: &MSG, ctrl: bool) -> bool {
                 submit(h)
             }
         }
+        83 if ctrl => {
+            if m.lParam & (1 << 30) == 0 {
+                save(h)
+            }
+        }
         65 if ctrl => {
             SendMessageW(EDITOR.get(), 0xb1, 0, -1);
         }
@@ -198,6 +247,7 @@ pub unsafe fn pointer(h: HWND, x: i32, y: i32) {
     } else if (386..424).contains(&y) {
         match x {
             16..128 => cancel(h),
+            136..268 => save(h),
             276..442 => submit(h),
             _ => {}
         }
@@ -271,6 +321,18 @@ fn temporary_editor_preserves_store() -> std::io::Result<()> {
         );
         begin(h);
         assert_eq!(read().unwrap(), "  甲 😀 \r\n \r\n  B  C \r\n");
+        SetWindowTextW(EDITOR.get(), windows_sys::w!("  "));
+        pointer(h, 165, 400);
+        assert!(active());
+        SetWindowTextW(EDITOR.get(), windows_sys::w!("保存的文字"));
+        pointer(h, 165, 400);
+        assert!(!active());
+        assert_eq!(
+            super::selected_content(),
+            Some(Content::Text("保存的文字".into()))
+        );
+        begin_plain(h);
+        SetWindowTextW(EDITOR.get(), windows_sys::w!("放弃"));
         hide();
         assert!(!active());
         assert!(ORIGINAL.with_borrow(String::is_empty));
@@ -280,7 +342,10 @@ fn temporary_editor_preserves_store() -> std::io::Result<()> {
     DATA.replace(History::default());
     let db = Store::open(dir.clone())?;
     assert_eq!(db.entries.len(), 1);
-    assert_eq!(db.read(db.entries[0].id)?, original());
+    assert_eq!(
+        db.read(db.entries[0].id)?,
+        Content::Text("保存的文字".into())
+    );
     drop(db);
     std::fs::remove_dir_all(dir)
 }

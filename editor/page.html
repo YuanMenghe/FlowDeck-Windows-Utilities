@@ -36,7 +36,7 @@ header small{font-weight:400;color:var(--muted)}
 .all-headings button{background:var(--hover);padding-inline:7px;min-height:26px}
 @media(max-width:530px){header small{display:none}}
 </style>
-<header>飞书文档 · 编辑副本 <small>原历史记录保持不变</small>
+<header>编辑剪贴记录 <small>仅保存时替换原记录</small>
 <span class="all-headings">全部标题 <button id="shiftUp" title="整篇标题升一级，H1 保持不变">↑ 升一级</button><button id="shiftDown" title="整篇标题降一级，H1 变 H2">↓ 降一级</button></span></header>
 <nav>
 <button data-cmd="undo" title="撤销">↶</button><button data-cmd="redo" title="重做">↷</button>
@@ -48,6 +48,6 @@ header small{font-weight:400;color:var(--muted)}
 <button id="clean" aria-controls="cleanup" aria-expanded="false">清理</button>
 </nav>
 <nav id="cleanup" hidden aria-label="清理"><button id="trim">去首尾空白</button><button id="blank">去空行</button><button id="join">合为一行</button><select id="asBold" aria-label="某级标题改为加粗正文"><option value="">标题转加粗正文</option></select></nav>
-<main><article contenteditable="true" spellcheck="false" aria-label="编辑副本" id="doc"></article></main>
-<footer><span id="status" role="status"></span><button id="cancel" title="放弃编辑，返回剪贴历史">取消</button><button id="copy" title="返回历史列表，之后用 Ctrl+V 粘贴">仅复制到剪贴板</button><button id="paste" class="primary" title="复制并尝试粘贴到打开剪贴历史前的输入位置">粘贴到原窗口 · F8</button></footer>
+<main><article contenteditable="true" spellcheck="false" aria-label="编辑剪贴记录" id="doc"></article></main>
+<footer><span id="status" role="status"></span><button id="cancel" title="放弃编辑，返回剪贴历史">取消</button><button id="replace" title="原位更新历史记录，保留固定顺序，不改系统剪贴板">保存并替换 · Ctrl+S</button><button id="copy" title="仅复制到剪贴板，不改历史">仅复制</button><button id="paste" class="primary" title="复制并尝试粘贴到打开剪贴历史前的输入位置，不改历史">粘贴到原窗口 · F8</button></footer>
 <script nonce="FDLOCAL">/*BUNDLE*/</script></html>

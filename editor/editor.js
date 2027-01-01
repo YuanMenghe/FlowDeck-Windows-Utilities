@@ -62,7 +62,7 @@ function status() {
 function formatFeishu(text, html) {
   const template = document.createElement('template')
   template.innerHTML = sanitize(html || '') || sanitize(marked.parse(normalizeMarkdown(text)))
-  applyPreset(template.content)
+  if (!html?.startsWith('<!--FlowDeck:edited-->')) applyPreset(template.content)
   return template.content.textContent.trim() ? template.innerHTML : plain(text)
 }
 function perform(cmd, arg) {
@@ -297,7 +297,7 @@ function send(action) {
   }
   for (const cell of clone.querySelectorAll('th,td')) cell.style.cssText='border:1px solid #d9e1eb;padding:6px 10px;text-align:left'
   for (const table of clone.querySelectorAll('table')) table.style.borderCollapse='collapse'
-  const html = clone.innerHTML
+  const html = (action==='replace' ? '<!--FlowDeck:edited-->' : '') + clone.innerHTML
   // innerText omits generated list markers. Include them in the plain fallback only.
   let text = doc.innerText
   if (clone.querySelector('li')) {
@@ -318,12 +318,23 @@ function send(action) {
     text = clone.innerText
     clone.remove()
   }
+  if (action==='replace' && (new TextEncoder().encode(text.replace(/\r?\n/g,'\r\n')).length > 4*1024*1024 ||
+      new TextEncoder().encode(html).length + 256 > 4*1024*1024)) {
+    get('status').textContent='正文或排版过大，请精简后再保存'
+    return
+  }
   host.postMessage(JSON.stringify([action,text,html]))
 }
+get('replace').onclick = ()=>send('replace')
 get('paste').onclick = ()=>send('paste')
 get('copy').onclick = ()=>send('copy')
 get('cancel').onclick = ()=>host.postMessage('cancel')
 document.onkeydown = e=>{
+  if(e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase()==='s') {
+    e.preventDefault()
+    if(!e.repeat && !e.isComposing) send('replace')
+    return
+  }
   if(e.key==='F8') {e.preventDefault();send('paste')}
   if(e.key==='Escape') host.postMessage('cancel')
 }

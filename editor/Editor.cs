@@ -89,7 +89,7 @@ class Editor : Form {
             if(!loaded)return;
             if(value=="cancel"){Close();return;}
             var parts=json.Deserialize<string[]>(value);
-            if(parts.Length!=3 || (parts[0]!="copy" && parts[0]!="paste") || (quick?parts[0]!="paste":!ContainsFocus))return;
+            if(parts.Length!=3 || (parts[0]!="copy" && parts[0]!="paste" && parts[0]!="replace") || (quick?parts[0]!="paste":!ContainsFocus))return;
             var output=Encoding.UTF8.GetBytes(string.Join("\0",parts));
             if(output.Length>(12<<20)) {if(quick){Close();return;}MessageBox.Show(this,"内容过大，请精简后重试。");return;}
             if(!quick)AllowSetForegroundWindow(parent);

@@ -270,7 +270,7 @@ pub(crate) fn render_fixture(name:&str,dark:bool) {
         ui.panel.set_listening(true);
         for (step,history) in [false,true,true].into_iter().enumerate() {
             ui.panel.set_editing_history(step==2);
-            ui.panel.set_feedback(crate::language::history_status(if step==2{"只改副本 · Enter 换行"}else{"双击或 Enter 粘贴"}).into());
+            ui.panel.set_feedback(crate::language::history_status(if step==2{"纯文本保存将移除格式"}else{"双击或 Enter 粘贴"}).into());
             ui.panel.set_show_history(history);
             let (w,h,kind)=if step==2{(458,440,"draft")}else if history{(458,440,"history")}else{(400,500,"panel")};
             ui.window.set_size(PhysicalSize::new(w as u32, h as u32));

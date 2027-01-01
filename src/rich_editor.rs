@@ -9,6 +9,7 @@ const TIMER: usize = 67;
 thread_local! {
     static PENDING: RefCell<Option<Receiver<Option<Vec<u8>>>>> = const { RefCell::new(None) };
     static QUICK: Cell<Option<(u32, bool)>> = const { Cell::new(None) };
+    static SOURCE: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 pub(crate) fn active() -> bool {
@@ -174,6 +175,11 @@ unsafe fn launch(h: HWND, text: String, formats: Formats, quick: bool) -> bool {
         return false;
     }
     PENDING.replace(Some(rx));
+    SOURCE.set(if quick {
+        None
+    } else {
+        DATA.with_borrow(|d| d.id())
+    });
     QUICK.set(quick.then(|| (GetClipboardSequenceNumber(), false)));
     ShowWindow(h, SW_HIDE);
     true
@@ -189,6 +195,7 @@ pub(super) unsafe fn timer(h: HWND, id: usize) -> bool {
     }
     KillTimer(h, TIMER);
     PENDING.take();
+    let source = SOURCE.take();
     let quick = QUICK.take();
     if !super::active() {
         return true;
@@ -234,6 +241,11 @@ pub(super) unsafe fn timer(h: HWND, id: usize) -> bool {
     SetFocus(search::edit());
     match message {
         Some(Ok(Some(data))) if data.is_empty() => {}
+        Some(Ok(Some(data))) if data.starts_with(b"replace\0") => {
+            if let Err(error) = save(h, source, &data) {
+                update(h, |d| d.status = error);
+            }
+        }
         Some(Ok(Some(data))) => {
             if let Err(error) = apply(h, &data, None) {
                 update(h, |d| d.status = error);
@@ -244,7 +256,7 @@ pub(super) unsafe fn timer(h: HWND, id: usize) -> bool {
     true
 }
 
-unsafe fn apply(h: HWND, data: &[u8], quick: Option<(u32, bool)>) -> Result<(), &'static str> {
+fn decode(data: &[u8]) -> Result<(&str, String, Formats), &'static str> {
     let invalid = "富文本无效或过大";
     let content = std::str::from_utf8(data).map_err(|_| invalid)?;
     let mut fields = content.split('\0');
@@ -258,7 +270,23 @@ unsafe fn apply(h: HWND, data: &[u8], quick: Option<(u32, bool)>) -> Result<(), 
     if !rich::html_valid(&formats.html) {
         return Err(invalid);
     }
-    let item = Content::Text(text.replace("\r\n", "\n").replace('\n', "\r\n"));
+    Ok((
+        action,
+        text.replace("\r\n", "\n").replace('\n', "\r\n"),
+        formats,
+    ))
+}
+
+fn save(h: HWND, source: Option<u64>, data: &[u8]) -> Result<(), &'static str> {
+    let ("replace", text, formats) = decode(data)? else {
+        return Err("无效编辑操作");
+    };
+    draft::replace(h, source, text, formats)
+}
+
+unsafe fn apply(h: HWND, data: &[u8], quick: Option<(u32, bool)>) -> Result<(), &'static str> {
+    let (action, text, formats) = decode(data)?;
+    let item = Content::Text(text);
     let (seq, private) = quick.unwrap_or_else(|| (GetClipboardSequenceNumber(), false));
     match action {
         "paste" => paste_to_origin(h, item, &formats, seq, Some(private)),
@@ -269,7 +297,7 @@ unsafe fn apply(h: HWND, data: &[u8], quick: Option<(u32, bool)>) -> Result<(), 
             OWN.set(GetClipboardSequenceNumber());
             update(h, |d| d.status = "已复制富文本");
         }
-        _ => return Err(invalid),
+        _ => return Err("无效编辑操作"),
     }
     Ok(())
 }
@@ -307,6 +335,81 @@ fn editor_paste_keeps_history_hidden() {
         );
         DestroyWindow(h);
     }
+}
+
+#[test]
+fn replace_original_after_new_clip_and_reopen() -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(format!(
+        "flowdeck-replace-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::create_dir(&dir)?;
+    let mut db = Store::open(dir.clone())?;
+    for s in ["last", "old", "first"] {
+        db.insert_full(Content::Text(s.into()), Formats::default(), true)?;
+    }
+    let original = db.entries[1].id;
+    db.insert(Content::Text("later".into()))?;
+    DATA.with_borrow_mut(|d| {
+        d.db = Some(db);
+        d.rebuild(None);
+        d.choose(3);
+    });
+    let payload = "replace\0标题\n正文\0<h2>标题</h2><p>正文</p>".as_bytes();
+    assert!(save(null_mut(), Some(original), b"replace\0 \0<p></p>").is_err());
+    assert!(save(null_mut(), Some(original), b"paste\0new\0<p>new</p>").is_err());
+    let h = unsafe {
+        CreateWindowExW(
+            0,
+            windows_sys::w!("STATIC"),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(!h.is_null());
+    save(h, Some(original), payload).unwrap();
+    assert!(save(h, Some(original), payload).is_err());
+    DATA.with_borrow_mut(|d| {
+        assert_eq!(d.pos, 1);
+        assert!(d.explicit_id().is_some());
+        d.filter_text("正文");
+        assert_eq!(d.ids.len(), 1);
+        d.filter_text("old");
+        assert!(d.ids.is_empty());
+    });
+    unsafe {
+        DestroyWindow(h);
+    }
+    DATA.replace(History::default());
+    let mut db = Store::open(dir.clone())?;
+    assert_eq!(db.entries.len(), 4);
+    assert_eq!(
+        db.entries.iter().map(|e| e.pinned).collect::<Vec<_>>(),
+        [true, true, true, false]
+    );
+    let (body, formats) = db.read_full(db.entries[1].id)?;
+    assert_eq!(body, Content::Text("标题\r\n正文".into()));
+    assert_eq!(fragment(&formats.html), Some("<h2>标题</h2><p>正文</p>"));
+    let other = db.entries[3].id;
+    assert!(db
+        .replace_text(other, "x".repeat((4 << 20) + 1), Formats::default())
+        .is_err());
+    assert_eq!(db.read(other)?, Content::Text("later".into()));
+    db.replace_text(other, "first".into(), Formats::default())?;
+    assert_eq!(db.entries.len(), 4);
+    assert_eq!(db.entries[3].summary, "first");
+    assert!(!db.entries[3].pinned);
+    drop(db);
+    std::fs::remove_dir_all(dir)
 }
 
 #[test]
