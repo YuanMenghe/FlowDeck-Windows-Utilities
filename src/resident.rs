@@ -323,9 +323,16 @@ unsafe fn welcome(h: HWND) -> bool {
     }
     enabled
 }
+pub unsafe fn watch_taskbar(h: HWND) {
+    let msg = RegisterWindowMessageW(windows_sys::w!("TaskbarCreated"));
+    RESTART.set(msg);
+    // Allow only this payload-free Explorer broadcast into an elevated tray.
+    if msg != 0 && startup::admin::elevated() {
+        ChangeWindowMessageFilterEx(h, msg, MSGFLT_ALLOW, null_mut());
+    }
+}
 pub unsafe fn start(h: HWND) {
     crate::gif_clip::sweep(h);
-    RESTART.set(RegisterWindowMessageW(windows_sys::w!("TaskbarCreated")));
     let wants_clip = welcome(h);
     if wants_clip && history::prepare(h) {
         click(h, 41)

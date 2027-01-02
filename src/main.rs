@@ -36,6 +36,7 @@ mod startup;
 #[cfg(feature = "slint-ui")]
 mod theme;
 mod toolbar;
+mod tray_recovery;
 
 fn capture_blocks(msg: u32, key: usize) -> bool {
     if !matches!(msg, TOGGLE | TRAY | WM_HOTKEY) {
@@ -386,7 +387,10 @@ fn send_tray(
     if !send(data) {
         // Windows can reject an unsigned portable copy at a different path.
         // Never switch identity during a modify, delete or Explorer restart.
-        if op != NIM_ADD || identity.get().is_some() {
+        if op != NIM_ADD
+            || identity.get().is_some()
+            || (data.uID == 1 && tray_recovery::prefer_guid())
+        {
             return false;
         }
         data.uFlags &= !NIF_GUID;
@@ -725,8 +729,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         _ => {}
     }
     if resident::recreated(msg) {
-        tray(h, NIM_ADD);
-        audio_tray::restore(h);
+        tray_recovery::begin(h);
+        return 0;
+    }
+    if msg == WM_TIMER && w == tray_recovery::TIMER {
+        tray_recovery::tick(h);
         return 0;
     }
     if audio_tray::handle(h, msg, w, l) {
@@ -995,6 +1002,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             slint_ui::release_frame();
         }
         WM_DESTROY => {
+            tray_recovery::cancel(h);
             awake::release();
             KillTimer(h, MOUSE_CHECK);
             audio_tray::shutdown(h);
@@ -1070,12 +1078,8 @@ unsafe fn start() {
         DestroyWindow(h);
         return;
     }
-    if !tray(h, NIM_ADD) {
-        MessageBoxW(h, windows_sys::w!("无法创建托盘入口"), name, 0);
-        DestroyWindow(h);
-        return;
-    }
-    resident::start(h);
+    resident::watch_taskbar(h);
+    tray_recovery::begin(h);
     let mut msg = zeroed();
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
         if search::keys(h, &msg) {

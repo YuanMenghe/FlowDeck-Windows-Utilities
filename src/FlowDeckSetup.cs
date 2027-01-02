@@ -20,7 +20,7 @@ internal static partial class Setup {
     const string FFUrl="https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
     const string FFHash="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
     const string FFExe="ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07";
-    const string Version="v0.1.1";
+    const string Version="v0.1.2";
     const string PdfUrl="https://files.pythonhosted.org/packages/44/47/5fb10fe73f96b31253a41647c362ea9e0380920bddf16028414a051247fc/pymupdf-1.27.2.3-cp310-abi3-win_amd64.whl";
     const string PdfHash="d20f68ef15195e073071dbc4ae7455257c7889af7584e39df490c0a92728526e";
     static readonly string Root=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).FullName;

@@ -161,10 +161,8 @@ unsafe fn save(h: HWND) {
         indicator(h, NIM_MODIFY);
     }
 }
-pub(super) unsafe fn restore(h: HWND) {
-    if JOB.with_borrow(|j| j.is_some()) && !indicator(h, NIM_ADD) {
-        stop();
-    }
+pub(super) unsafe fn restore(h: HWND) -> bool {
+    !JOB.with_borrow(|j| j.is_some()) || indicator(h, NIM_MODIFY) || indicator(h, NIM_ADD)
 }
 pub(super) unsafe fn toggle(h: HWND) {
     if JOB.with_borrow(|j| j.is_some()) {
