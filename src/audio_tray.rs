@@ -150,6 +150,9 @@ unsafe fn indicator(h: HWND, op: u32) -> bool {
     }
     ok
 }
+pub(super) fn active() -> bool {
+    JOB.with_borrow(|j| j.is_some())
+}
 fn stop() -> bool {
     JOB.with_borrow_mut(|job| {
         job.as_mut()

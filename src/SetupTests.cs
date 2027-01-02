@@ -41,16 +41,20 @@ internal sealed partial class FolderPreview {
 internal static partial class Setup {
     static void Check(bool ok){if(!ok)throw new Exception("Setup regression");}
     static void UpdateProbe(){
-        var parent=Local("updates");
-        Directory.CreateDirectory(parent);
+        var slot=".flowdeck-update-"+Guid.NewGuid().ToString("N");
+        var parent=Local(slot);
         var archive=Local("fixture.zip");
         using(var zip=ZipFile.Open(archive,ZipArchiveMode.Create)){
-            zip.CreateEntry("FlowDeck.exe");
-            zip.CreateEntry("src/notes_ui.py");
+            foreach(var name in new[]{"FlowDeck.exe","src/notes_ui.py","tools/FlowDeckSetup.exe","edition.txt"})
+                using(var writer=new StreamWriter(zip.CreateEntry(name).Open()))writer.Write("Standard");
         }
         var sha=Hash(archive);
-        var asset=new {name="FlowDeck-Windows-x64.zip",digest="sha256:"+sha};
-        var json=Json.Serialize(new[]{new {draft=false,tag_name="v0.1.3",assets=new[]{asset}}});
+        var asset=new {name="FlowDeck-Standard-x64.zip",digest="sha256:"+sha,size=new FileInfo(archive).Length};
+        Func<string,bool,bool,object> row=(tag,draft,pre)=>new {draft=draft,prerelease=pre,tag_name=tag,assets=new[]{asset}};
+        var json=Json.Serialize(new[]{row("v9.0.1",true,false),row("v8.0.0",false,true),row("v0.1.4",false,false),row("v0.1.5",false,false),row("v0.1.6-beta.1",false,false),row("v0.1.4",false,false)});
+        var release=SelectRelease(json,Edition());
+        Check(release.Tag=="v0.1.5" && SelectRelease(json,"Full")==null);
+        Check(SelectRelease(Json.Serialize(new[]{row(Version,false,false),row("v0.1.2",false,false)}),"Standard")==null);
         bool interrupt=true;
         Action<string,string,long,string> fetch=(url,path,limit,digest)=>{
             if(digest==null){File.WriteAllText(path,json);return;}
@@ -58,20 +62,29 @@ internal static partial class Setup {
             File.Copy(archive,path);
             if(interrupt)throw new IOException();
         };
-        try{CheckUpdate(parent,fetch);Check(false);}catch(IOException){}
-        Check(!Directory.EnumerateFileSystemEntries(parent).Any());
+        try{Stage(release,slot,fetch);Check(false);}catch(IOException){}
+        Check(!Directory.Exists(parent));
         interrupt=false;
-        var dest=CheckUpdate(parent,fetch);
-        var file=Path.Combine(dest,"FlowDeck.exe");
+        try{Stage(release,slot,(u,p,l,d)=>File.WriteAllText(p,"bad"));Check(false);}catch(InvalidDataException){}
+        Check(!Directory.Exists(parent));
+        Stage(release,slot,fetch);
+        var file=Path.Combine(parent,"payload","FlowDeck.exe");
         Check(File.Exists(file));
         File.WriteAllText(file,"keep");
-        try{CheckUpdate(parent,fetch);Check(false);}catch(IOException){}
+        try{Stage(release,slot,fetch);Check(false);}catch(IOException){}
         Check(File.ReadAllText(file)=="keep");
         Console.WriteLine("PASS interrupted update, staging and no overwrite");
     }
     internal static void Probe(string[] args){
         Check(File.Exists(Local("test.marker")) && Root.StartsWith(Path.GetTempPath(),StringComparison.OrdinalIgnoreCase));
-        Check(!Newer(Version)&&!Newer("v0.1.1")&&!Newer("v0.1.0-beta.1")&&Newer("v0.1.3")&&!Newer("v0.2.0-beta.3")&&!Newer("../v3"));
+        if(args.Length==2 && args[0]=="--stage-package"){
+            string src=args[1];
+            var release=new Release{Tag=Version,Edition="Standard",Asset="FlowDeck-Standard-x64.zip",Digest=Hash(src),Bytes=new FileInfo(src).Length};
+            var name=".flowdeck-update-"+Guid.NewGuid().ToString("N");
+            Stage(release,name,(u,p,l,d)=>File.Copy(src,p));
+            Check(File.Exists(Local(name+"/payload/FlowDeck.exe")));
+            Console.WriteLine("PASS full package validation and extraction");return;
+        }
         foreach(bool english in new[]{true,false}){
             en=english;
             using(window=new Form()){

@@ -245,6 +245,9 @@ unsafe fn display_owned(
     UpdateWindow(hwnd);
     true
 }
+pub(super) fn active() -> bool {
+    PINS.with_borrow(|pins| !pins.is_empty())
+}
 pub unsafe fn close_all() {
     let list = PINS.with_borrow(|m| m.keys().copied().collect::<Vec<_>>());
     for hwnd in list {

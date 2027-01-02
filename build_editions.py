@@ -22,6 +22,7 @@ def setup(dest, *, test=False, inventory=ROOT/"compact-dependencies.json"):
                     "/resource:"+str(ROOT/"optional-wheels.json")+",wheels",
                     *["/r:"+str(refs/(name+".dll")) for name in names],
                     str(ROOT/"src/FlowDeckSetup.cs"),
+                    str(ROOT/"src/Updates.cs"),
                     str(ROOT/"src/FolderPreview.cs"),
                     *(["/main:Probe",str(ROOT/"src/SetupTests.cs")] if test else [])], check=True)
 
@@ -77,7 +78,7 @@ def check(inputs):
         (root / "tools").mkdir()
         exe = root / "tools/probe.exe"
         setup(exe, test=True)
-        args=[f if f in ("--tree-worker","--extensions","--online-extensions") else Path(f).resolve() for f in inputs]
+        args=[f if f in ("--tree-worker","--extensions","--online-extensions","--stage-package") else Path(f).resolve() for f in inputs]
         subprocess.run([exe, *args], cwd=root, check=True, timeout=120)
 
 if __name__=="__main__":

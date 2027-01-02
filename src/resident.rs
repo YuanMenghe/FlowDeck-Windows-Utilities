@@ -271,7 +271,7 @@ pub unsafe fn history_popup(h: HWND, tray_click: bool) {
     SetFocus(search::edit());
     InvalidateRect(h, null(), 0);
 }
-fn center() -> Option<std::process::Command> {
+pub(super) fn center() -> Option<std::process::Command> {
     let base = std::env::current_exe().ok()?.parent()?.to_owned();
     let helper = base.join("tools/FlowDeckSetup.exe");
     if !helper.is_file() {
@@ -341,6 +341,7 @@ pub unsafe fn start(h: HWND) {
     SetTimer(h, MOUSE_CHECK, 5000, None);
     hotkeys::start(h);
     auto_pin::resume();
+    updates::ready();
     if STATE.with_borrow(|s| s.hook.is_null() || (wants_clip && !s.clip)) {
         MessageBoxW(
             h,
@@ -450,6 +451,8 @@ pub(super) unsafe fn populate_menu(menu: HMENU, login: startup::Login) -> pin::R
         ),
     );
     if center().is_some() {
+        let label = updates::label();
+        AppendMenuW(menu, MF_STRING, 81, label.as_ptr());
         AppendMenuW(
             menu,
             MF_STRING,
@@ -619,17 +622,7 @@ unsafe fn show_menu(
         13 => notes::clear_cache(),
         14 => notes::launch("portable", None),
         21 => notes::launch("visuals", None),
-        26 => {
-            if center().and_then(|mut c| c.spawn().ok()).is_none() {
-                paste_notice(
-                    h,
-                    language::text(
-                        "请重新完整解压 FlowDeck",
-                        "Please extract all FlowDeck files.",
-                    ),
-                );
-            }
-        }
+        26 | 81 => updates::open(h, item == 81),
         17 => notes::launch("doctor", None),
         25 => audio_tray::choose_directory(h),
         7 => deskpin::choose(h),

@@ -20,7 +20,7 @@ internal static partial class Setup {
     const string FFUrl="https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
     const string FFHash="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
     const string FFExe="ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07";
-    const string Version="v0.1.2";
+    const string Version="v0.1.3";
     const string PdfUrl="https://files.pythonhosted.org/packages/44/47/5fb10fe73f96b31253a41647c362ea9e0380920bddf16028414a051247fc/pymupdf-1.27.2.3-cp310-abi3-win_amd64.whl";
     const string PdfHash="d20f68ef15195e073071dbc4ae7455257c7889af7584e39df490c0a92728526e";
     static readonly string Root=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).FullName;
@@ -205,58 +205,6 @@ internal static partial class Setup {
         }
         finally{File.Delete(temp);}
     }
-    static string CheckUpdate(){
-        return CheckUpdate(Directory.GetParent(Root).FullName,Fetch);
-    }
-    static string CheckUpdate(string parent,Action<string,string,long,string> fetch){
-        var temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".json");
-        try{
-            fetch(Api+"?per_page=20",temp,4000000,null);
-            var releases=Json.Deserialize<Dictionary<string,object>[]>(File.ReadAllText(temp));
-            var edition=File.Exists(Local("edition.txt"))?File.ReadAllText(Local("edition.txt")).Trim():"Windows";
-            if(edition!="Windows"&&edition!="Standard"&&edition!="Full")throw new InvalidDataException();
-            var assetName="FlowDeck-"+edition+"-x64.zip";
-            foreach(var row in releases){
-                string tag=(string)row["tag_name"];
-                if((bool)row["draft"] || !Newer(tag))continue;
-                foreach(Dictionary<string,object> asset in (System.Collections.IEnumerable)row["assets"]){
-                    if((string)asset["name"]!=assetName || !asset.ContainsKey("digest"))continue;
-                    var digest=asset["digest"] as string;
-                    if(digest==null||!System.Text.RegularExpressions.Regex.IsMatch(digest,"^sha256:[0-9a-f]{64}$"))continue;
-                    var outDir=Path.Combine(parent,"FlowDeck-"+tag+"-"+edition);
-                    if(Directory.Exists(outDir))throw new IOException(T("目标版本目录已存在，未覆盖。","Destination exists. No files replaced."));
-                    var tmp=outDir+"-"+Guid.NewGuid().ToString("N");
-                    Directory.CreateDirectory(tmp);
-                    try{
-                        var file=Path.Combine(tmp,"update.zip");
-                        fetch("https://github.com/"+Repo+"/releases/download/"+tag+"/"+assetName,file,300L<<20,digest.Substring(7));
-                        using(var z=ZipFile.OpenRead(file)){
-                            if(z.GetEntry("FlowDeck.exe")==null || z.GetEntry("src/notes_ui.py")==null || z.Entries.Sum(x=>x.Length)>800L<<20)
-                                throw new InvalidDataException();
-                            foreach(var entry in z.Entries){
-                                var dest=Path.GetFullPath(Path.Combine(tmp,entry.FullName));
-                                if(entry.FullName.Contains(":")||!dest.StartsWith(tmp+"\\",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
-                                Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                                entry.ExtractToFile(dest);
-                            }
-                        }
-                        File.Delete(file);
-                        Directory.Move(tmp,outDir);
-                        return outDir;
-                    }finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
-                }
-            }
-            return null;
-        }finally{File.Delete(temp);}
-    }
-    static bool Newer(string tag){
-        var match=System.Text.RegularExpressions.Regex.Match(tag,@"^v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$");
-        if(!match.Success)return false;
-        var v=new System.Version(match.Groups[1].Value);
-        var current=new System.Version(Version.Substring(1).Split('-')[0]);
-        if(!Version.Contains("-beta."))return !match.Groups[2].Success && v>current;
-        return v>current || v==current && (!match.Groups[2].Success||int.Parse(match.Groups[2].Value)>int.Parse(Version.Split('.').Last()));
-    }
     static readonly Color Ink=Color.FromArgb(28,53,74),Teal=Color.FromArgb(15,104,94);
     static Form window;
     static Label status;
@@ -297,7 +245,7 @@ internal static partial class Setup {
         }
     }
     static string pending;
-    static async void Work(Func<string> job,bool open=false,string installed=null){
+    static async void Work(Func<string> job,string installed=null){
         busy=true;
         window.UseWaitCursor=true;status.Text=T("正在处理，请稍候…","Working…");
         try{
@@ -309,10 +257,7 @@ internal static partial class Setup {
                 window.Close();
                 return;
             }
-            if(open && message!=null){
-                status.Text=T("新版已就绪。退出旧版后运行新目录的 FlowDeck.exe。","Quit the old version before launching the new one.");
-                Process.Start("explorer.exe","\""+message+"\"");
-            }else status.Text=message??T("没有可用的同版型更新。","No matching update available.");
+            status.Text=message??T("没有可用的同版型更新。","No matching update available.");
         }catch(Exception e){status.Text=T("未完成 · ","Stopped · ")+e.Message;}
         finally{busy=false;window.UseWaitCursor=false;}
     }
@@ -320,7 +265,7 @@ internal static partial class Setup {
         using(var dialog=new OpenFileDialog{Filter="FlowDeck ZIP|*.zip",Title=T("选择对应组件 ZIP 或完整离线包","Select a component ZIP or full offline ZIP")}){
             if(dialog.ShowDialog(window)!=DialogResult.OK)return;
             var path=dialog.FileName;
-            Work(()=>{Change(group,path);return T("安装成功，请重新打开相关工具。","Installed. Reopen the tool.");},false,group);
+            Work(()=>{Change(group,path);return T("安装成功，请重新打开相关工具。","Installed. Reopen the tool.");},group);
         }
     }
     static void Manager(string need){
@@ -347,7 +292,7 @@ internal static partial class Setup {
                     key=="xml"?T("从 PyPI 下载并校验 lxml 6.2.1。","Download and verify lxml 6.2.1 from PyPI?"):
                     key=="video"?T("从 GitHub 下载 GyanD FFmpeg 9.1（GPL，约 100 MB），校验后安装到 tools。","Download GyanD FFmpeg 9.1 (GPL, about 100 MB) from GitHub into tools?"):
                     T("从 PyPI 下载 PyMuPDF 1.27.2.3（AGPL 或商业许可，约 19 MB），校验后安装到本程序。","Download PyMuPDF 1.27.2.3 from PyPI (AGPL or commercial, 19 MB)?");
-                if(Ask(prompt))Work(()=>{Download(key);return T("安装完成","Installed");},false,key);
+                if(Ask(prompt))Work(()=>{Download(key);return T("安装完成","Installed");},key);
             },key==need);
             ButtonAt(T("导入","Import"),312,y,71,()=>Install(key));
             if(key=="private"||key=="office"||key=="image"||key=="siyuan")ButtonAt(T("导出","Export"),387,y,71,()=>{
@@ -373,7 +318,7 @@ internal static partial class Setup {
                     need=="video"?T("录屏需要 MP4 编码组件。","MP4 recording needs an encoder."):T("此操作需要 PDF 引擎。","This tool requires the PDF engine.");
             };
         }
-        status=TextAt(T("不会自动联网。更新下载到新目录，原版保留。","Updates are opt-in and use a new folder."),23,y,515,59);
+        status=TextAt(Version+"  ·  "+T("仅在确认后下载更新。","Updates are downloaded only after confirmation."),23,y,515,59);
         status.AutoEllipsis=true;
         ButtonAt(T("校验组件","Verify"),24,y+72,114,()=>Work(()=>{
             var bad=Files.Keys.Where(n=>File.Exists(Local(n))&&!Match(Local(n),n)).ToList();
@@ -381,9 +326,7 @@ internal static partial class Setup {
                 T("文件不匹配，已保留 · ","Unrecognized file kept · ")+bad[0];
         }));
         ButtonAt(T("版本列表","Releases"),148,y+72,112,()=>Process.Start("https://github.com/"+Repo+"/releases"));
-        ButtonAt(T("检查并下载更新","Get updates"),352,y+72,184,()=>{
-            if(Ask(T("连接 GitHub，若有新版正式版，校验后解压到旁边的新目录。不会自动运行。","Check GitHub for stable releases, verify and extract alongside this version? No automatic launch.")))Work(CheckUpdate,true);
-        },true);
+        ButtonAt(T("检查更新","Check for updates"),352,y+72,184,()=>{if(!busy)ShowUpdate();},true);
         RefreshState();
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -397,10 +340,13 @@ internal static partial class Setup {
         }
         en=args.Contains("--en");bool guide=args.Contains("--welcome");
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+        if(args.Contains("--probe-update"))return ProbeUpdate();
+        stageName=args.FirstOrDefault(a=>a.StartsWith(".flowdeck-update-",StringComparison.Ordinal));
         using(var single=new Mutex(false,@"Local\FlowDeck.Setup."+Path.GetFullPath(Root).ToUpperInvariant().GetHashCode())){
             try{if(!single.WaitOne(0))return 1;}catch(AbandonedMutexException){}
             SetProcessDPIAware();
             Application.EnableVisualStyles();
+            if(args.Contains("--update")){ShowUpdate();return result;}
             window=new Form{Text="FlowDeck",BackColor=Color.White,Font=new Font("Microsoft YaHei UI",9.5f),StartPosition=FormStartPosition.CenterScreen,
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,AutoScaleMode=AutoScaleMode.None,AutoScroll=true,
                 ClientSize=guide?new Size(464,312):new Size(560,581)};

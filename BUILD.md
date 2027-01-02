@@ -39,7 +39,9 @@ python -B build_editions.py target/packages ../compact-dependencies-x64.zip
 
 新组合包首次启动时可选择是否保存剪贴历史、是否登录启动。右键花瓣打开「组件与更新」，可校验、从匹配的离线包导入、卸载可选组件。FFmpeg 和 PyMuPDF 的下载由用户确认，分别从 GitHub 的 GyanD 构建和 PyPI 获取，按 SHA-256 校验。OCR 目前需要从配套完整 ZIP 导入。不同版本或已被改动的文件不会自动覆盖。
 
-更新由用户点击触发，按版型查找 GitHub Releases 的新版（含 Beta），验证 GitHub 返回的 SHA-256 并解压到相邻新目录，不会自动替换、启动或迁移开机项。无同版型更新时保留现状。已安装的可选组件可用离线包重新导入。维护者发布前需同步更新 src/FlowDeckSetup.cs 的 Version 和版本测试。
+v0.1.3 起，Rust 托盘每天首次启动调用一次 Setup 查询 GitHub Releases，可在更新窗口关闭。只接受匹配版型、版本更高且带 SHA-256 的非草稿正式版。用户确认后 Setup 校验 ZIP、解压到安装目录内的独立暂存区。Rust 再检查占用，临时复制自身作为更新器，备份同名文件、最后替换主程序，等待新版托盘的版本回执。未覆盖的可选组件保留。启动失败时回退文件；突然断电或回退期间磁盘故障可能需要从暂存区的 backup 手动恢复。不会重建登录任务或重置用户资料。
+
+发版要同步 Cargo.toml、Cargo.lock、src/FlowDeckSetup.cs 的 Version、版本测试以及下载链接。保留稳定版 ZIP 名和 edition.txt。保持 src/updates/install.rs 的启动回执协议向后兼容，更新器来自升级前的版本。可用 `python -B build_editions.py --test --stage-package PATH_TO_STANDARD_ZIP` 验证完整标准包解压。
 
 ## 从 Connect 和独立组件组装 Compact
 

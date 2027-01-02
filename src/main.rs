@@ -37,6 +37,7 @@ mod startup;
 mod theme;
 mod toolbar;
 mod tray_recovery;
+mod updates;
 
 fn capture_blocks(msg: u32, key: usize) -> bool {
     if !matches!(msg, TOGGLE | TRAY | WM_HOTKEY) {
@@ -147,6 +148,9 @@ struct State {
     notice: &'static str,
 }
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--apply-update")) {
+        std::process::exit(updates::worker());
+    }
     if startup::admin::configure_worker() {
         return;
     }
@@ -719,6 +723,10 @@ fn select_page(page: usize) {
     }
 }
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
+    if msg == updates::FINISHED {
+        updates::finish(h);
+        return 0;
+    }
     #[cfg(feature = "slint-ui")]
     match msg {
         WM_SETTINGCHANGE | WM_THEMECHANGED => theme::refresh(h),
